@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import fnmatch
 import logging
 import os
 import platform
@@ -240,7 +241,9 @@ def resolver(
                 # probably okay and we don't need to reinstall as a new
                 # copy will be used for the upgrade. Otherwise report an
                 # error.
-                if pkg not in upgrade_packages:
+                if not any(
+                    fnmatch.fnmatchcase(pkg, pattern) for pattern in upgrade_packages
+                ):
                     raise
         # Mark packages for installation
         try:
