@@ -1,0 +1,4 @@
+packages:
+  - test-base
+exclude-packages:
+  - test-optional

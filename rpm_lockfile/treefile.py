@@ -50,10 +50,20 @@ class Treefile:
     """
 
     packages: set[str] = field(default_factory=set)
+    # Names of packages that must not be installed, not even as dependencies.
+    exclude_packages: set[str] = field(default_factory=set)
+    # Whether to install weak dependencies. None if no treefile sets it.
+    recommends: bool | None = None
 
     def merge(self, other: Treefile):
-        """Merge an included treefile into this one."""
+        """Merge an included treefile into this one. Lists are concatenated,
+        but a value set in this treefile takes precedence over the included
+        one.
+        """
         self.packages |= other.packages
+        self.exclude_packages |= other.exclude_packages
+        if self.recommends is None:
+            self.recommends = other.recommends
 
 
 def load(path, basearch) -> Treefile:
@@ -164,7 +174,7 @@ def _evaluate(path, condition, variables):
 
 def _read_content(data, basearch):
     """Read the relevant keys from a single treefile, ignoring includes."""
-    result = Treefile()
+    result = Treefile(recommends=data.get("recommends"))
 
     for key in ("packages", f"packages-{basearch}"):
         for entry in data.get(key, []):
@@ -175,6 +185,8 @@ def _read_content(data, basearch):
         # in only one place.
         for e in entry.get("packages", []):
             result.packages.update(split_packages(e))
+
+    result.exclude_packages.update(data.get("exclude-packages", []))
 
     return result
 

@@ -1,0 +1,3 @@
+# test-app requires test-lib, which the treefile excludes
+DepsolveError
+test-lib

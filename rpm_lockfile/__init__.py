@@ -144,6 +144,7 @@ def resolver(
     zchunk: bool | None = None,
     assume_provides: list[str] | None = None,
     match_context_versions: list[str] | None = None,
+    solver_excludes: set[str] | None = None,
 ):
     packages = set()
     sources = set()
@@ -198,6 +199,14 @@ def resolver(
                 baseurl=[f"file://{repo_path}"],
             )
         base.fill_sack(load_system_repo=True)
+
+        if solver_excludes:
+            # Hide the packages from the solver as if they were not in any
+            # repo, so that they can not be pulled in even as dependencies.
+            logger.info("Excluding packages: %s", ", ".join(sorted(solver_excludes)))
+            base.sack.add_excludes(
+                base.sack.query().available().filterm(name=sorted(solver_excludes))
+            )
 
         if match_context_versions:
             solvables = utils.pin_context_versions(
@@ -344,6 +353,7 @@ def process_arch(
     zchunk: bool | None = None,
     assume_provides: list[str] | None = None,
     match_context_versions: list[str] | None = None,
+    solver_excludes: set[str] | None = None,
 ):
     logger.info("Running solver for %s", arch)
 
@@ -366,6 +376,7 @@ def process_arch(
                     zchunk=zchunk,
                     assume_provides=assume_provides,
                     match_context_versions=match_context_versions,
+                    solver_excludes=solver_excludes,
                 )
                 break
             except MissingFilelists:
@@ -704,12 +715,19 @@ def main():
 
     for arch in sorted(arches):
         packages = set()
+        solver_excludes = set()
+        install_weak_deps = config.get("installWeakDeps")
         if args.rpm_ostree_treefile or context.get("rpmOstreeTreefile"):
-            packages = treefile.load(
+            tf = treefile.load(
                 args.rpm_ostree_treefile
                 or utils.relative_to(config_dir, context.get("rpmOstreeTreefile")),
                 dnf.rpm.basearch(arch),
-            ).packages
+            )
+            packages = tf.packages
+            solver_excludes = tf.exclude_packages
+            # An explicit setting in the input file wins over the treefile.
+            if install_weak_deps is None:
+                install_weak_deps = tf.recommends
         elif args.flatpak or context.get("flatpak"):
             packages = read_packages_from_container_yaml(arch)
 
@@ -748,11 +766,12 @@ def main():
                 )
                 | cf_pkgs.module_disable,
                 no_sources=no_sources,
-                install_weak_deps=config.get("installWeakDeps"),
+                install_weak_deps=install_weak_deps,
                 upgrade_packages=upgrade_pkgs,
                 zchunk=config.get("zchunk"),
                 assume_provides=assume_provides,
                 match_context_versions=config.get("matchContextVersions"),
+                solver_excludes=solver_excludes,
             )
         )
 
