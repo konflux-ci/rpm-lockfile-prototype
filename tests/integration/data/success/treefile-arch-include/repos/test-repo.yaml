@@ -4,3 +4,5 @@ packages:
   - nvr: test-x86-only-1.0-1
 
   - nvr: test-aarch64-only-1.0-1
+
+  - nvr: test-aarch64-extra-1.0-1

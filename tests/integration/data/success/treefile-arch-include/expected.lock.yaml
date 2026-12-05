@@ -4,6 +4,13 @@ lockfileVendor: redhat
 arches:
 - arch: aarch64
   packages:
+  - url: http://localhost:PORT/test-repo/test-aarch64-extra-1.0-1.noarch.rpm
+    repoid: test-repo
+    size: 69123
+    checksum: sha256:686daefd702bd0d45a827cf0401c6bb3272378ab1fa4519cf06ae027f1b7b68b
+    name: test-aarch64-extra
+    evr: 1.0-1
+    sourcerpm: test-aarch64-extra-1.0-1.src.rpm
   - url: http://localhost:PORT/test-repo/test-aarch64-only-1.0-1.noarch.rpm
     repoid: test-repo
     size: 37590
@@ -19,6 +26,12 @@ arches:
     evr: 1.0-1
     sourcerpm: test-common-1.0-1.src.rpm
   source:
+  - url: http://localhost:PORT/test-repo/test-aarch64-extra-1.0-1.src.rpm
+    repoid: test-repo
+    size: 37372
+    checksum: sha256:f688bd793c6cec035689fb73d526dd8dae3dc426bb71aa1c53aeae195b33c9dc
+    name: test-aarch64-extra
+    evr: 1.0-1
   - url: http://localhost:PORT/test-repo/test-aarch64-only-1.0-1.src.rpm
     repoid: test-repo
     size: 62964
