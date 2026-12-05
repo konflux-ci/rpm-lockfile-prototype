@@ -1,0 +1,12 @@
+packages:
+  - nvr: test-base-1.0-1
+
+  - nvr: test-lib-1.0-1
+
+  - nvr: test-app-1.0-1
+    requires:
+      - test-lib
+    recommends:
+      - test-optional
+
+  - nvr: test-optional-1.0-1
