@@ -34,6 +34,7 @@ class RepoOrigin:
                 base_vars=self.variables,
                 tls_verify=self.tls_verify,
             )
-            if "baseurl" in source:
-                source["baseurl"] = utils.subst_vars(source["baseurl"], vars)
+            for key in ("baseurl", "metalink", "mirrorlist"):
+                if key in source:
+                    source[key] = utils.subst_vars(source[key], vars)
             yield Repo.from_dict(source)
