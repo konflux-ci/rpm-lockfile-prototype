@@ -1,0 +1,290 @@
+import textwrap
+
+import pytest
+import yaml
+
+from rpm_lockfile import treefile
+
+
+def _write(directory, name, content):
+    """Write a treefile. The content is either YAML text, or data to be
+    serialized to YAML.
+    """
+    path = directory / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(content, str):
+        path.write_text(textwrap.dedent(content))
+    else:
+        path.write_text(yaml.safe_dump(content))
+    return path
+
+
+def test_packages(tmp_path):
+    path = _write(
+        tmp_path,
+        "treefile.yaml",
+        """
+        packages:
+          - foo
+          - bar baz
+        packages-x86_64:
+          - x86-only
+        packages-aarch64:
+          - aarch64-only
+        repo-packages:
+          - repo: some-repo
+            packages:
+              - from-repo another-from-repo
+        """,
+    )
+
+    tf = treefile.load(path, "x86_64")
+
+    assert tf.packages == {
+        "foo",
+        "bar",
+        "baz",
+        "x86-only",
+        "from-repo",
+        "another-from-repo",
+    }
+
+
+@pytest.mark.parametrize("include", ["base.yaml", ["base.yaml"]])
+def test_include(tmp_path, include):
+    _write(tmp_path, "sub/base.yaml", "include: nested.yaml\npackages: [base]\n")
+    _write(tmp_path, "sub/nested.yaml", "packages: [nested]\n")
+    path = _write(
+        tmp_path, "sub/treefile.yaml", {"packages": ["top"], "include": include}
+    )
+
+    assert treefile.load(path, "x86_64").packages == {"top", "base", "nested"}
+
+
+@pytest.mark.parametrize(
+    "basearch,expected",
+    [
+        ("x86_64", {"common", "x86"}),
+        ("aarch64", {"common", "aarch64-a", "aarch64-b"}),
+        ("s390x", {"common"}),
+    ],
+)
+def test_arch_include(tmp_path, basearch, expected):
+    _write(tmp_path, "x86.yaml", "packages: [x86]\n")
+    _write(tmp_path, "aarch64-a.yaml", "packages: [aarch64-a]\n")
+    _write(tmp_path, "aarch64-b.yaml", "packages: [aarch64-b]\n")
+    path = _write(
+        tmp_path,
+        "treefile.yaml",
+        """
+        packages: [common]
+        arch-include:
+          x86_64: x86.yaml
+          aarch64:
+            - aarch64-a.yaml
+            - aarch64-b.yaml
+        """,
+    )
+
+    assert treefile.load(path, basearch).packages == expected
+
+
+@pytest.mark.parametrize(
+    "condition,expected",
+    [
+        ('basearch == "x86_64"', True),
+        ('basearch == "s390x"', False),
+        ('basearch != "s390x"', True),
+        ("releasever == 35", True),
+        ("releasever != 35", False),
+        ("releasever < 35", False),
+        ("releasever <= 35", True),
+        ("releasever > 35", False),
+        ("releasever >= 35", True),
+        ("releasever >= 36", False),
+        ("mynum == 5", True),
+        ("mytrue == true", True),
+        ("mytrue != true", False),
+        ("myfalse == false", True),
+        ('mystr == "dodo"', True),
+        ('mystr == "dada"', False),
+        ('myempty == ""', True),
+        ('  mystr=="dodo"  ', True),
+        (["mynum == 5", 'mystr == "dodo"', "releasever == 35"], True),
+        (["mynum == 5", 'mystr == "dada"', "releasever == 35"], False),
+    ],
+)
+def test_conditional_include(tmp_path, condition, expected):
+    _write(tmp_path, "included.yaml", "packages: [included]\n")
+    path = _write(
+        tmp_path,
+        "treefile.yaml",
+        {
+            "releasever": 35,
+            "variables": {
+                "mynum": 5,
+                "mytrue": True,
+                "myfalse": False,
+                "mystr": "dodo",
+                "myempty": "",
+            },
+            "packages": ["top"],
+            "conditional-include": [{"if": condition, "include": "included.yaml"}],
+        },
+    )
+
+    packages = treefile.load(path, "x86_64").packages
+
+    assert packages == ({"top", "included"} if expected else {"top"})
+
+
+def test_conditional_include_list_and_inline(tmp_path):
+    _write(tmp_path, "a.yaml", "packages: [a]\n")
+    _write(tmp_path, "b.yaml", "packages: [b]\n")
+    path = _write(
+        tmp_path,
+        "treefile.yaml",
+        """
+        variables:
+          enabled: true
+        conditional-include:
+          - if: enabled == true
+            include:
+              - a.yaml
+              - b.yaml
+          - if: enabled == true
+            include:
+              packages:
+                - inlined
+              packages-x86_64:
+                - inlined-x86
+          - if: enabled == false
+            include:
+              packages:
+                - not-inlined
+        """,
+    )
+
+    assert treefile.load(path, "x86_64").packages == {
+        "a",
+        "b",
+        "inlined",
+        "inlined-x86",
+    }
+
+
+def test_conditional_include_not_met_does_not_read_file(tmp_path):
+    path = _write(
+        tmp_path,
+        "treefile.yaml",
+        """
+        packages: [top]
+        conditional-include:
+          - if: basearch == "s390x"
+            include: does-not-exist.yaml
+        """,
+    )
+
+    assert treefile.load(path, "x86_64").packages == {"top"}
+
+
+def test_releasever_string(tmp_path):
+    _write(tmp_path, "included.yaml", "packages: [included]\n")
+    path = _write(
+        tmp_path,
+        "treefile.yaml",
+        """
+        releasever: "35"
+        conditional-include:
+          - if: releasever == "35"
+            include: included.yaml
+        """,
+    )
+
+    assert treefile.load(path, "x86_64").packages == {"included"}
+
+
+def test_variables_are_visible_in_included_files(tmp_path):
+    # The value defined by the including treefile takes precedence over the
+    # one in the included file.
+    _write(
+        tmp_path,
+        "child.yaml",
+        """
+        variables:
+          stream: "development"
+          child_only: true
+        conditional-include:
+          - if: releasever == 42
+            include: releasever.yaml
+          - if: stream == "stable"
+            include: stable.yaml
+          - if: stream == "development"
+            include: development.yaml
+          - if: child_only == true
+            include: child-only.yaml
+        """,
+    )
+    _write(tmp_path, "releasever.yaml", "packages: [releasever]\n")
+    _write(tmp_path, "stable.yaml", "packages: [stable]\n")
+    _write(tmp_path, "development.yaml", "packages: [development]\n")
+    _write(tmp_path, "child-only.yaml", "packages: [child-only]\n")
+    path = _write(
+        tmp_path,
+        "treefile.yaml",
+        """
+        releasever: 42
+        variables:
+          stream: "stable"
+        include: child.yaml
+        """,
+    )
+
+    assert treefile.load(path, "x86_64").packages == {
+        "releasever",
+        "stable",
+        "child-only",
+    }
+
+
+@pytest.mark.parametrize(
+    "condition,message",
+    [
+        ("garbage", "invalid condition"),
+        (5, "invalid condition"),
+        ("myvar == garbage", "invalid condition"),
+        ("myvar garbage true", "invalid operator 'garbage'"),
+        ("releasever>=35", "invalid operator '>=3'"),
+        ("undefined == true", "undefined variable 'undefined'"),
+        ("mystr > 8", "can not be compared"),
+        ("mynum == true", "can not be compared"),
+        ("mybool == 1", "can not be compared"),
+        ('mybool == "true"', "can not be compared"),
+        ("mybool <= true", "can only compare numbers"),
+        ('mystr < "abc"', "can only compare numbers"),
+        # A mistake is reported even if an earlier condition is not met.
+        (["mybool == false", "undefined == true"], "undefined variable"),
+    ],
+)
+def test_invalid_condition(tmp_path, condition, message):
+    path = _write(
+        tmp_path,
+        "treefile.yaml",
+        {
+            "variables": {"mystr": "str", "mynum": 1, "mybool": True},
+            "conditional-include": [
+                {"if": condition, "include": "does-not-exist.yaml"}
+            ],
+        },
+    )
+
+    with pytest.raises(RuntimeError, match=message):
+        treefile.load(path, "x86_64")
+
+
+@pytest.mark.parametrize("name", ["basearch", "releasever"])
+def test_reserved_variable(tmp_path, name):
+    path = _write(tmp_path, "treefile.yaml", f"variables:\n  {name}: foo\n")
+
+    with pytest.raises(RuntimeError, match=f"reserved variable '{name}'"):
+        treefile.load(path, "x86_64")

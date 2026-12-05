@@ -372,8 +372,15 @@ There are three options for how the installed packages can be handled.
 
    When using rpm-ostree treefile, the list of packages in input file is not
    needed. The tool will try to get list of required packages from the
-   treefile. The support for some stanzas in the treefile is currently missing,
-   so some packages may not be discovered.
+   treefile. These keys are processed the same way rpm-ostree processes them:
+
+   * `packages`, `packages-$basearch` and `repo-packages` give the packages
+     to install.
+   * `include`, `arch-include` and `conditional-include` pull in other
+     treefiles. Conditions can use any `variables` defined in the treefiles,
+     as well as `basearch` and `releasever`.
+
+   Other keys are ignored.
 
 3. Extract installed packages from a container image. This would be used for
    layered images. The base image can be explicitly provided, or discovered

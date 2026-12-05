@@ -1,0 +1,25 @@
+releasever: 42
+variables:
+  variant: "server"
+  devel: false
+include: common.yaml
+packages:
+  - test-base
+conditional-include:
+  - if: basearch == "x86_64"
+    include: x86_64.yaml
+  - if:
+      - releasever >= 40
+      - variant == "server"
+    include:
+      - server.yaml
+  - if: devel == true
+    include: devel.yaml
+  - if: releasever < 40
+    include:
+      packages:
+        - test-old
+  - if: variant != "desktop"
+    include:
+      packages:
+        - test-inline

@@ -1,0 +1,6 @@
+# The value from treefile.yaml takes precedence over this one.
+variables:
+  variant: "desktop"
+conditional-include:
+  - if: variant == "server"
+    include: common-server.yaml
