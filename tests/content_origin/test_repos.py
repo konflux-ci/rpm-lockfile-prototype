@@ -81,6 +81,39 @@ def test_collect_with_global_variables(tmpdir):
     assert repos == [EXPANDED_REPO]
 
 
+@pytest.mark.parametrize("key", ["metalink", "mirrorlist"])
+def test_collect_with_vars_in_metalink_or_mirrorlist(tmpdir, key):
+    origin = RepoOrigin(tmpdir)
+    url = "https://example.com/{architecture}/{vcs-ref}"
+
+    with patch("rpm_lockfile.utils.get_labels", new=fake_get_labels):
+        repos = list(
+            origin.collect(
+                [
+                    {
+                        "repoid": "a",
+                        key: url,
+                        "varsFromImage": "registry.example.com/image:latest",
+                    }
+                ]
+            )
+        )
+
+    assert repos == [
+        Repo(repoid="a", kwargs={key: "https://example.com/x86_64/abcdef"})
+    ]
+
+
+@pytest.mark.parametrize("key", ["metalink", "mirrorlist"])
+def test_collect_with_global_variables_in_metalink_or_mirrorlist(tmpdir, key):
+    origin = RepoOrigin(tmpdir, variables={"version": "44"})
+    config = [{"repoid": "a", key: "https://example.com/?repo=fedora-{version}"}]
+    repos = list(origin.collect(config))
+    assert repos == [
+        Repo(repoid="a", kwargs={key: "https://example.com/?repo=fedora-44"})
+    ]
+
+
 def test_collect_global_vars_overridden_by_source(tmpdir):
     origin = RepoOrigin(tmpdir, variables={"architecture": "ppc64le"})
     with patch("rpm_lockfile.utils.get_labels", new=fake_get_labels):
