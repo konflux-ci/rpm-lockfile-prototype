@@ -48,6 +48,8 @@ def test_packages(tmp_path):
         "from-repo",
         "another-from-repo",
     }
+    assert tf.exclude_packages == set()
+    assert tf.recommends is None
 
 
 @pytest.mark.parametrize("include", ["base.yaml", ["base.yaml"]])
@@ -288,6 +290,53 @@ def test_reserved_variable(tmp_path, name):
 
     with pytest.raises(RuntimeError, match=f"reserved variable '{name}'"):
         treefile.load(path, "x86_64")
+
+
+def test_exclude_packages(tmp_path):
+    _write(tmp_path, "base.yaml", "packages: [base]\nexclude-packages: [python3]\n")
+    path = _write(
+        tmp_path,
+        "treefile.yaml",
+        """
+        include: base.yaml
+        packages: [top]
+        exclude-packages:
+          - perl
+        conditional-include:
+          - if: basearch == "x86_64"
+            include:
+              exclude-packages:
+                - kernel-debug
+        """,
+    )
+
+    tf = treefile.load(path, "x86_64")
+
+    assert tf.packages == {"top", "base"}
+    assert tf.exclude_packages == {"perl", "python3", "kernel-debug"}
+
+
+@pytest.mark.parametrize(
+    "top,included,expected",
+    [
+        (None, None, None),
+        (None, False, False),
+        (None, True, True),
+        (True, False, True),
+        (False, True, False),
+    ],
+)
+def test_recommends(tmp_path, top, included, expected):
+    top_data = {"include": "base.yaml"}
+    if top is not None:
+        top_data["recommends"] = top
+    included_data = {"packages": ["base"]}
+    if included is not None:
+        included_data["recommends"] = included
+    path = _write(tmp_path, "treefile.yaml", top_data)
+    _write(tmp_path, "base.yaml", included_data)
+
+    assert treefile.load(path, "x86_64").recommends is expected
 
 
 @pytest.mark.parametrize(

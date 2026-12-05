@@ -1,0 +1,4 @@
+packages:
+  - test-app
+exclude-packages:
+  - test-lib
