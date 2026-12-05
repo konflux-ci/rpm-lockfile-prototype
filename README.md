@@ -375,7 +375,8 @@ There are three options for how the installed packages can be handled.
    treefile. These keys are processed the same way rpm-ostree processes them:
 
    * `packages`, `packages-$basearch` and `repo-packages` give the packages
-     to install.
+     to install. A package can be requested with a version by enclosing it in
+     single quotes, e.g. `'podman >= 4.1'`.
    * `include`, `arch-include` and `conditional-include` pull in other
      treefiles. Conditions can use any `variables` defined in the treefiles,
      as well as `basearch` and `releasever`.
