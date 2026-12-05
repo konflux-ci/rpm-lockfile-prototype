@@ -168,12 +168,30 @@ def _read_content(data, basearch):
 
     for key in ("packages", f"packages-{basearch}"):
         for entry in data.get(key, []):
-            result.packages.update(entry.split())
+            result.packages.update(split_packages(entry))
 
     for entry in data.get("repo-packages", []):
         # The repo should not be needed, as the packages should be present
         # in only one place.
         for e in entry.get("packages", []):
-            result.packages.update(e.split())
+            result.packages.update(split_packages(e))
 
     return result
+
+
+def split_packages(entry):
+    """Split an entry from a list of packages on whitespace. Text enclosed in
+    single quotes is kept together, so that a package can be requested with
+    a version, e.g. "'podman >= 4.1'".
+    """
+    parts = entry.split("'")
+    if len(parts) % 2 == 0:
+        raise RuntimeError(f"Missing terminating quote in package list: {entry}")
+    packages = []
+    for i, part in enumerate(parts):
+        if i % 2:
+            # Odd parts are the ones that were enclosed in quotes.
+            packages.append(part)
+        else:
+            packages.extend(part.split())
+    return packages
