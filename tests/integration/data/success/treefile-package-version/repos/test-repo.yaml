@@ -1,0 +1,6 @@
+packages:
+  - nvr: test-base-1.0-1
+
+  - nvr: test-app-1.0-1
+
+  - nvr: test-app-2.0-1

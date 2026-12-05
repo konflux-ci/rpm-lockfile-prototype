@@ -288,3 +288,50 @@ def test_reserved_variable(tmp_path, name):
 
     with pytest.raises(RuntimeError, match=f"reserved variable '{name}'"):
         treefile.load(path, "x86_64")
+
+
+@pytest.mark.parametrize(
+    "entry,expected",
+    [
+        ("foobar", ["foobar"]),
+        ("foobar quuz corge", ["foobar", "quuz", "corge"]),
+        ("'foobar >= 1.0'", ["foobar >= 1.0"]),
+        (
+            "'foobar >= 1.0' 'quuz < 0.5' 'corge > 2'",
+            ["foobar >= 1.0", "quuz < 0.5", "corge > 2"],
+        ),
+        (
+            "corge 'foobar >= 1.1' baz-package 'quuz < 0.0.1'",
+            ["corge", "foobar >= 1.1", "baz-package", "quuz < 0.0.1"],
+        ),
+    ],
+)
+def test_split_packages(entry, expected):
+    assert treefile.split_packages(entry) == expected
+
+
+@pytest.mark.parametrize(
+    "entry",
+    ["foobar >= 1.0'", "'foobar >= 1.0 baz-package", "'foobar >= 1.0' quuz' corge"],
+)
+def test_split_packages_unterminated_quote(entry):
+    with pytest.raises(RuntimeError, match="Missing terminating quote"):
+        treefile.split_packages(entry)
+
+
+def test_quoted_package_with_version(tmp_path):
+    path = _write(
+        tmp_path,
+        "treefile.yaml",
+        """
+        packages:
+          - "'podman >= 4.1' skopeo"
+          - buildah
+        """,
+    )
+
+    assert treefile.load(path, "x86_64").packages == {
+        "podman >= 4.1",
+        "skopeo",
+        "buildah",
+    }
