@@ -1,0 +1,5 @@
+# This value takes precedence over the one from base.yaml.
+recommends: false
+include: base.yaml
+packages:
+  - test-app

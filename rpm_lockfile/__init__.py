@@ -25,7 +25,7 @@ except ImportError:
     sys.exit(127)
 import yaml
 
-from . import assumed_provides, containers, content_origin, schema, utils
+from . import assumed_provides, containers, content_origin, schema, treefile, utils
 from .containerfile_packages import (
     analyze_containerfile_stages,
     resolve_builddep_packages,
@@ -144,6 +144,7 @@ def resolver(
     zchunk: bool | None = None,
     assume_provides: list[str] | None = None,
     match_context_versions: list[str] | None = None,
+    solver_excludes: set[str] | None = None,
 ):
     packages = set()
     sources = set()
@@ -198,6 +199,14 @@ def resolver(
                 baseurl=[f"file://{repo_path}"],
             )
         base.fill_sack(load_system_repo=True)
+
+        if solver_excludes:
+            # Hide the packages from the solver as if they were not in any
+            # repo, so that they can not be pulled in even as dependencies.
+            logger.info("Excluding packages: %s", ", ".join(sorted(solver_excludes)))
+            base.sack.add_excludes(
+                base.sack.query().available().filterm(name=sorted(solver_excludes))
+            )
 
         if match_context_versions:
             solvables = utils.pin_context_versions(
@@ -344,6 +353,7 @@ def process_arch(
     zchunk: bool | None = None,
     assume_provides: list[str] | None = None,
     match_context_versions: list[str] | None = None,
+    solver_excludes: set[str] | None = None,
 ):
     logger.info("Running solver for %s", arch)
 
@@ -366,6 +376,7 @@ def process_arch(
                     zchunk=zchunk,
                     assume_provides=assume_provides,
                     match_context_versions=match_context_versions,
+                    solver_excludes=solver_excludes,
                 )
                 break
             except MissingFilelists:
@@ -395,49 +406,6 @@ def collect_content_origins(config_dir, origins, variables=None, tls_verify=None
             raise RuntimeError(f"Unknown content origin '{source_type}'")
         repos.extend(collector.collect(source_data))
     return repos
-
-
-def read_packages_from_treefile(arch, treefile):
-    # Reference: https://coreos.github.io/rpm-ostree/treefile/
-    # TODO this should move to a separate module
-    packages = set()
-    with open(treefile) as f:
-        data = yaml.safe_load(f)
-
-        include_raw_value = data.get("include", [])
-        treefiles_to_include = (
-            [include_raw_value]
-            if isinstance(include_raw_value, str)
-            else include_raw_value
-        )
-
-        for path in treefiles_to_include:
-            packages.update(
-                read_packages_from_treefile(
-                    arch, os.path.join(os.path.dirname(treefile), path)
-                )
-            )
-
-        if arch_include := data.get("arch-include", {}).get(arch):
-            packages.update(
-                read_packages_from_treefile(
-                    arch, os.path.join(os.path.dirname(treefile), arch_include)
-                )
-            )
-
-        for key in ("packages", f"packages-{arch}"):
-            for entry in data.get(key, []):
-                packages.update(entry.split())
-
-        for entry in data.get("repo-packages", []):
-            # The repo should not be needed, as the packages should be present
-            # in only one place.
-            for e in entry.get("packages", []):
-                packages.update(e.split())
-
-        # TODO conditional-include
-        # TODO exclude-packages might be needed here
-    return packages
 
 
 def _arch_matches(spec, arch):
@@ -747,12 +715,19 @@ def main():
 
     for arch in sorted(arches):
         packages = set()
+        solver_excludes = set()
+        install_weak_deps = config.get("installWeakDeps")
         if args.rpm_ostree_treefile or context.get("rpmOstreeTreefile"):
-            packages = read_packages_from_treefile(
-                arch,
+            tf = treefile.load(
                 args.rpm_ostree_treefile
                 or utils.relative_to(config_dir, context.get("rpmOstreeTreefile")),
+                dnf.rpm.basearch(arch),
             )
+            packages = tf.packages
+            solver_excludes = tf.exclude_packages
+            # An explicit setting in the input file wins over the treefile.
+            if install_weak_deps is None:
+                install_weak_deps = tf.recommends
         elif args.flatpak or context.get("flatpak"):
             packages = read_packages_from_container_yaml(arch)
 
@@ -791,11 +766,12 @@ def main():
                 )
                 | cf_pkgs.module_disable,
                 no_sources=no_sources,
-                install_weak_deps=config.get("installWeakDeps"),
+                install_weak_deps=install_weak_deps,
                 upgrade_packages=upgrade_pkgs,
                 zchunk=config.get("zchunk"),
                 assume_provides=assume_provides,
                 match_context_versions=config.get("matchContextVersions"),
+                solver_excludes=solver_excludes,
             )
         )
 

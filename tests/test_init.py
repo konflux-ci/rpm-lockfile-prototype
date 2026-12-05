@@ -1,7 +1,7 @@
 import gzip
 import os
 import tempfile
-from unittest.mock import Mock, mock_open, patch
+from unittest.mock import Mock, call, mock_open, patch
 from xml.etree import ElementTree
 
 import pytest
@@ -365,3 +365,43 @@ def test_process_arch_unmatched_absolute_path_spec():
                 None,
                 set(),
             )
+
+
+@pytest.mark.parametrize(
+    "solver_excludes,expected_names",
+    [
+        (None, None),
+        (set(), None),
+        ({"python3", "perl"}, ["perl", "python3"]),
+    ],
+)
+def test_resolver_solver_excludes(solver_excludes, expected_names):
+    with patch("rpm_lockfile.dnf") as dnf_mod:
+        dnf_mod.exceptions.Error = type("Error", (Exception,), {})
+        base = dnf_mod.Base.return_value.__enter__.return_value
+
+        rpm_lockfile.resolver(
+            "x86_64",
+            "/root",
+            [],
+            {"foo"},
+            False,
+            set(),
+            set(),
+            set(),
+            False,
+            None,
+            set(),
+            solver_excludes=solver_excludes,
+        )
+
+    if expected_names is None:
+        base.sack.add_excludes.assert_not_called()
+    else:
+        query = base.sack.query.return_value.available.return_value
+        query.filterm.assert_called_once_with(name=expected_names)
+        base.sack.add_excludes.assert_called_once_with(query.filterm.return_value)
+        # The packages must be hidden before anything is marked for install.
+        assert base.mock_calls.index(
+            call.sack.add_excludes(query.filterm.return_value)
+        ) < base.mock_calls.index(call.install_specs({"foo"}))

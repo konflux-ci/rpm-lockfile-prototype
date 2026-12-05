@@ -268,8 +268,9 @@ context:
 allowerasing: true
 
 # Enable or disable installation of weak dependencies (Recommends,
-# Supplements). The default is to use whatever is configured for the system
-# DNF.
+# Supplements). The default is to use the `recommends` value from the
+# rpm-ostree treefile if it is set there, and otherwise whatever is configured
+# for the system DNF.
 installWeakDeps: false
 
 # Enable or disable zchunk downloads. Set to false to disable zchunk and use
@@ -372,8 +373,20 @@ There are three options for how the installed packages can be handled.
 
    When using rpm-ostree treefile, the list of packages in input file is not
    needed. The tool will try to get list of required packages from the
-   treefile. The support for some stanzas in the treefile is currently missing,
-   so some packages may not be discovered.
+   treefile. These keys are processed the same way rpm-ostree processes them:
+
+   * `packages`, `packages-$basearch` and `repo-packages` give the packages
+     to install. A package can be requested with a version by enclosing it in
+     single quotes, e.g. `'podman >= 4.1'`.
+   * `include`, `arch-include` and `conditional-include` pull in other
+     treefiles. Conditions can use any `variables` defined in the treefiles,
+     as well as `basearch` and `releasever`.
+   * `exclude-packages` lists packages that can not be installed, not even as
+     a dependency.
+   * `recommends` controls installation of weak dependencies, unless
+     `installWeakDeps` is set in the input file.
+
+   Other keys are ignored.
 
 3. Extract installed packages from a container image. This would be used for
    layered images. The base image can be explicitly provided, or discovered
