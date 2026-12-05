@@ -1,0 +1,14 @@
+packages:
+  - nvr: test-base-1.0-1
+
+  - nvr: test-common-server-1.0-1
+
+  - nvr: test-x86-only-1.0-1
+
+  - nvr: test-server-1.0-1
+
+  - nvr: test-inline-1.0-1
+
+  - nvr: test-devel-1.0-1
+
+  - nvr: test-old-1.0-1

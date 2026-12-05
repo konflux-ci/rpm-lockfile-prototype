@@ -1,0 +1,129 @@
+---
+lockfileVersion: 1
+lockfileVendor: redhat
+arches:
+- arch: aarch64
+  packages:
+  - url: http://localhost:PORT/test-repo/test-base-1.0-1.noarch.rpm
+    repoid: test-repo
+    size: 17899
+    checksum: sha256:e3ca3c340759b02d09400e29a1c739e1f2c2bf8c793b2baf7bcebc3f44da5c53
+    name: test-base
+    evr: 1.0-1
+    sourcerpm: test-base-1.0-1.src.rpm
+  - url: http://localhost:PORT/test-repo/test-common-server-1.0-1.noarch.rpm
+    repoid: test-repo
+    size: 41105
+    checksum: sha256:99cf4efa61c1c1cef84471a2f053216289b7e4cc0d047a6b6ddab1b087410fe1
+    name: test-common-server
+    evr: 1.0-1
+    sourcerpm: test-common-server-1.0-1.src.rpm
+  - url: http://localhost:PORT/test-repo/test-inline-1.0-1.noarch.rpm
+    repoid: test-repo
+    size: 45473
+    checksum: sha256:7ba36b7203b9e44dac44584591165b0ddad87fab95bc80825254d500b9aab959
+    name: test-inline
+    evr: 1.0-1
+    sourcerpm: test-inline-1.0-1.src.rpm
+  - url: http://localhost:PORT/test-repo/test-server-1.0-1.noarch.rpm
+    repoid: test-repo
+    size: 78665
+    checksum: sha256:8e7341dd75b541fab98f48b8a727022943d0d0b52544d1138cac403d2d0a8649
+    name: test-server
+    evr: 1.0-1
+    sourcerpm: test-server-1.0-1.src.rpm
+  source:
+  - url: http://localhost:PORT/test-repo/test-base-1.0-1.src.rpm
+    repoid: test-repo
+    size: 2327
+    checksum: sha256:6a3850963dc1c535e77b51fcbad730f392c4dad235c1c690a77044e418243fbf
+    name: test-base
+    evr: 1.0-1
+  - url: http://localhost:PORT/test-repo/test-common-server-1.0-1.src.rpm
+    repoid: test-repo
+    size: 78784
+    checksum: sha256:fa935605989722306d3c8b5704bee1ce537d15a32895853839cec9547145fc18
+    name: test-common-server
+    evr: 1.0-1
+  - url: http://localhost:PORT/test-repo/test-inline-1.0-1.src.rpm
+    repoid: test-repo
+    size: 49617
+    checksum: sha256:75a55b3d00a086f055f3f31144a19bcd0fd87fd5c9d8cb4067c8486486a2bc71
+    name: test-inline
+    evr: 1.0-1
+  - url: http://localhost:PORT/test-repo/test-server-1.0-1.src.rpm
+    repoid: test-repo
+    size: 84673
+    checksum: sha256:9f2a53a87d95749da6cfcd0ebc58701a3f00680b70b1f001c794a1461a2d8161
+    name: test-server
+    evr: 1.0-1
+  module_metadata: []
+- arch: x86_64
+  packages:
+  - url: http://localhost:PORT/test-repo/test-base-1.0-1.noarch.rpm
+    repoid: test-repo
+    size: 17899
+    checksum: sha256:e3ca3c340759b02d09400e29a1c739e1f2c2bf8c793b2baf7bcebc3f44da5c53
+    name: test-base
+    evr: 1.0-1
+    sourcerpm: test-base-1.0-1.src.rpm
+  - url: http://localhost:PORT/test-repo/test-common-server-1.0-1.noarch.rpm
+    repoid: test-repo
+    size: 41105
+    checksum: sha256:99cf4efa61c1c1cef84471a2f053216289b7e4cc0d047a6b6ddab1b087410fe1
+    name: test-common-server
+    evr: 1.0-1
+    sourcerpm: test-common-server-1.0-1.src.rpm
+  - url: http://localhost:PORT/test-repo/test-inline-1.0-1.noarch.rpm
+    repoid: test-repo
+    size: 45473
+    checksum: sha256:7ba36b7203b9e44dac44584591165b0ddad87fab95bc80825254d500b9aab959
+    name: test-inline
+    evr: 1.0-1
+    sourcerpm: test-inline-1.0-1.src.rpm
+  - url: http://localhost:PORT/test-repo/test-server-1.0-1.noarch.rpm
+    repoid: test-repo
+    size: 78665
+    checksum: sha256:8e7341dd75b541fab98f48b8a727022943d0d0b52544d1138cac403d2d0a8649
+    name: test-server
+    evr: 1.0-1
+    sourcerpm: test-server-1.0-1.src.rpm
+  - url: http://localhost:PORT/test-repo/test-x86-only-1.0-1.noarch.rpm
+    repoid: test-repo
+    size: 21449
+    checksum: sha256:06afa5c5d23c80153a6ef5db268c7d1758e627b9e18cbef25acc291167a991a1
+    name: test-x86-only
+    evr: 1.0-1
+    sourcerpm: test-x86-only-1.0-1.src.rpm
+  source:
+  - url: http://localhost:PORT/test-repo/test-base-1.0-1.src.rpm
+    repoid: test-repo
+    size: 2327
+    checksum: sha256:6a3850963dc1c535e77b51fcbad730f392c4dad235c1c690a77044e418243fbf
+    name: test-base
+    evr: 1.0-1
+  - url: http://localhost:PORT/test-repo/test-common-server-1.0-1.src.rpm
+    repoid: test-repo
+    size: 78784
+    checksum: sha256:fa935605989722306d3c8b5704bee1ce537d15a32895853839cec9547145fc18
+    name: test-common-server
+    evr: 1.0-1
+  - url: http://localhost:PORT/test-repo/test-inline-1.0-1.src.rpm
+    repoid: test-repo
+    size: 49617
+    checksum: sha256:75a55b3d00a086f055f3f31144a19bcd0fd87fd5c9d8cb4067c8486486a2bc71
+    name: test-inline
+    evr: 1.0-1
+  - url: http://localhost:PORT/test-repo/test-server-1.0-1.src.rpm
+    repoid: test-repo
+    size: 84673
+    checksum: sha256:9f2a53a87d95749da6cfcd0ebc58701a3f00680b70b1f001c794a1461a2d8161
+    name: test-server
+    evr: 1.0-1
+  - url: http://localhost:PORT/test-repo/test-x86-only-1.0-1.src.rpm
+    repoid: test-repo
+    size: 6732
+    checksum: sha256:7ac5991d586afd7c7cec8080baf22c34e4c9987a410e99746587757bc3c1e664
+    name: test-x86-only
+    evr: 1.0-1
+  module_metadata: []

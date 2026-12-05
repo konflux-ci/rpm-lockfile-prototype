@@ -705,11 +705,11 @@ def main():
     for arch in sorted(arches):
         packages = set()
         if args.rpm_ostree_treefile or context.get("rpmOstreeTreefile"):
-            packages = treefile.read_packages(
-                arch,
+            packages = treefile.load(
                 args.rpm_ostree_treefile
                 or utils.relative_to(config_dir, context.get("rpmOstreeTreefile")),
-            )
+                dnf.rpm.basearch(arch),
+            ).packages
         elif args.flatpak or context.get("flatpak"):
             packages = read_packages_from_container_yaml(arch)
 
