@@ -25,7 +25,7 @@ except ImportError:
     sys.exit(127)
 import yaml
 
-from . import assumed_provides, containers, content_origin, schema, utils
+from . import assumed_provides, containers, content_origin, schema, treefile, utils
 from .containerfile_packages import (
     analyze_containerfile_stages,
     resolve_builddep_packages,
@@ -397,49 +397,6 @@ def collect_content_origins(config_dir, origins, variables=None, tls_verify=None
     return repos
 
 
-def read_packages_from_treefile(arch, treefile):
-    # Reference: https://coreos.github.io/rpm-ostree/treefile/
-    # TODO this should move to a separate module
-    packages = set()
-    with open(treefile) as f:
-        data = yaml.safe_load(f)
-
-        include_raw_value = data.get("include", [])
-        treefiles_to_include = (
-            [include_raw_value]
-            if isinstance(include_raw_value, str)
-            else include_raw_value
-        )
-
-        for path in treefiles_to_include:
-            packages.update(
-                read_packages_from_treefile(
-                    arch, os.path.join(os.path.dirname(treefile), path)
-                )
-            )
-
-        if arch_include := data.get("arch-include", {}).get(arch):
-            packages.update(
-                read_packages_from_treefile(
-                    arch, os.path.join(os.path.dirname(treefile), arch_include)
-                )
-            )
-
-        for key in ("packages", f"packages-{arch}"):
-            for entry in data.get(key, []):
-                packages.update(entry.split())
-
-        for entry in data.get("repo-packages", []):
-            # The repo should not be needed, as the packages should be present
-            # in only one place.
-            for e in entry.get("packages", []):
-                packages.update(e.split())
-
-        # TODO conditional-include
-        # TODO exclude-packages might be needed here
-    return packages
-
-
 def _arch_matches(spec, arch):
     only = spec.get("only", [])
     if isinstance(only, str):
@@ -748,7 +705,7 @@ def main():
     for arch in sorted(arches):
         packages = set()
         if args.rpm_ostree_treefile or context.get("rpmOstreeTreefile"):
-            packages = read_packages_from_treefile(
+            packages = treefile.read_packages(
                 arch,
                 args.rpm_ostree_treefile
                 or utils.relative_to(config_dir, context.get("rpmOstreeTreefile")),
