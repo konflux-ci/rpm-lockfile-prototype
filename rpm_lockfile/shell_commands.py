@@ -471,8 +471,7 @@ def _detect_pkg_action(
         wl = w.lower()
         if wl == "install":
             return "install", idx
-        if wl in ("update", "upgrade"):
-            ctx.has_update = True
+        if wl in ("update", "upgrade", "distro-sync", "dsync"):
             return "update", idx
         if wl == "reinstall":
             return "reinstall", idx
@@ -571,6 +570,13 @@ def _classify_package_tokens(
     Classify resolved tokens into packages, update targets, or
     arch-specific packages.
     """
+    if action == "update" and not any(
+        _is_valid_package_token(t) for t in resolved_tokens
+    ):
+        # A bare `dnf upgrade` with no package specs upgrades everything.
+        ctx.has_update = True
+        return
+
     if action == "swap":
         # dnf swap <remove-spec> <install-spec>: the first spec is removed
         # and the second is installed; only the install spec ends up in

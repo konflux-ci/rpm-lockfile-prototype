@@ -513,6 +513,9 @@ def _extract_containerfile_packages(
         for arch, pkgs in selected.arch_packages.items():
             result.arch_specific.setdefault(arch, set()).update(pkgs)
         result.upgrade.update(selected.update_targets)
+        if selected.has_update:
+            # A bare upgrade or distro-sync upgrades every package.
+            result.upgrade.add("*")
         result.reinstall.update(selected.reinstall_targets)
         for arch, pkgs in selected.arch_reinstall_targets.items():
             result.arch_reinstall.setdefault(arch, set()).update(pkgs)

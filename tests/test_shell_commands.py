@@ -749,3 +749,32 @@ class TestSwapParsing(unittest.TestCase):
         )
         self.assertEqual(result.packages, [])
         self.assertEqual(result.arch_packages, {"x86_64": ["new-pkg"]})
+
+
+class TestBareUpdateAndDistroSync(unittest.TestCase):
+    def test_bare_upgrade_sets_has_update(self):
+        result = analyze_run_commands(["dnf upgrade -y"])
+        self.assertTrue(result.has_update)
+
+    def test_distro_sync_sets_has_update(self):
+        result = analyze_run_commands(["dnf -y distro-sync"])
+        self.assertTrue(result.has_update)
+
+    def test_dsync_alias_sets_has_update(self):
+        result = analyze_run_commands(["dnf -y dsync"])
+        self.assertTrue(result.has_update)
+
+    def test_microdnf_bare_update_sets_has_update(self):
+        result = analyze_run_commands(["microdnf update -y"])
+        self.assertTrue(result.has_update)
+
+    def test_upgrade_with_packages_does_not_set_has_update(self):
+        result = analyze_run_commands(["dnf upgrade -y findutils"])
+        self.assertFalse(result.has_update)
+        self.assertEqual(result.update_targets, ["findutils"])
+
+    def test_distro_sync_with_specs_does_not_set_has_update(self):
+        # With package specs, distro-sync only syncs those packages.
+        result = analyze_run_commands(["dnf -y distro-sync some-pkg"])
+        self.assertFalse(result.has_update)
+        self.assertEqual(result.update_targets, ["some-pkg"])

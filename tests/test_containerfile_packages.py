@@ -748,3 +748,14 @@ class TestStagePackagesMergeArchReinstall(unittest.TestCase):
             {"x86_64": ["pkg-a", "pkg-b"], "aarch64": ["pkg-c"]},
         )
         self.assertEqual(merged.reinstall_targets, ["common"])
+
+
+class TestBareUpdatePropagatesToStage(unittest.TestCase):
+    def test_distro_sync_in_run_sets_has_update(self):
+        with TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "Dockerfile"
+            path.write_text("FROM base\nRUN dnf -y distro-sync\n")
+            stages = analyze_containerfile_stages(
+                path, source_dir=Path(tmpdir), arches=["x86_64"]
+            )
+            self.assertTrue(stages[0].has_update)
