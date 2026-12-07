@@ -43,6 +43,7 @@ class StagePackages:
     arch_packages: dict[str, list[str]] = field(default_factory=dict)
     update_targets: list[str] = field(default_factory=list)
     reinstall_targets: list[str] = field(default_factory=list)
+    arch_reinstall_targets: dict[str, list[str]] = field(default_factory=dict)
     builddep_packages: list[str] = field(default_factory=list)
     module_enable: list[str] = field(default_factory=list)
     module_disable: list[str] = field(default_factory=list)
@@ -57,6 +58,11 @@ class StagePackages:
             existing = set(merged_arch.get(arch, []))
             existing.update(pkgs)
             merged_arch[arch] = sorted(existing)
+        merged_arch_reinstall = dict(self.arch_reinstall_targets)
+        for arch, pkgs in other.arch_reinstall_targets.items():
+            existing = set(merged_arch_reinstall.get(arch, []))
+            existing.update(pkgs)
+            merged_arch_reinstall[arch] = sorted(existing)
         return StagePackages(
             base_image=self.base_image or other.base_image,
             stage_name=self.stage_name or other.stage_name,
@@ -67,6 +73,7 @@ class StagePackages:
             reinstall_targets=sorted(
                 set(self.reinstall_targets + other.reinstall_targets)
             ),
+            arch_reinstall_targets=merged_arch_reinstall,
             builddep_packages=sorted(
                 set(self.builddep_packages + other.builddep_packages)
             ),
@@ -481,6 +488,7 @@ def extract_packages_from_scripts(
     all_packages: set[str] = set()
     all_updates: set[str] = set()
     all_reinstalls: set[str] = set()
+    all_arch_reinstalls: dict[str, set[str]] = {}
     all_arch_packages: dict[str, set[str]] = {}
     all_builddep: set[str] = set()
     all_module_enable: set[str] = set()
@@ -561,6 +569,8 @@ def extract_packages_from_scripts(
                 all_arch_packages.setdefault(arch, set()).update(arch_pkgs)
             all_updates.update(result.update_targets)
             all_reinstalls.update(result.reinstall_targets)
+            for arch, pkgs in result.arch_reinstall_targets.items():
+                all_arch_reinstalls.setdefault(arch, set()).update(pkgs)
             all_builddep.update(result.builddep_packages)
             all_module_enable.update(result.module_enable)
             all_module_disable.update(result.module_disable)
@@ -586,6 +596,9 @@ def extract_packages_from_scripts(
         },
         update_targets=sorted(all_updates),
         reinstall_targets=sorted(all_reinstalls),
+        arch_reinstall_targets={
+            arch: sorted(pkgs) for arch, pkgs in sorted(all_arch_reinstalls.items())
+        },
         builddep_packages=sorted(all_builddep),
         module_enable=sorted(all_module_enable),
         module_disable=sorted(all_module_disable),

@@ -632,3 +632,32 @@ class TestVariablePackageManager(unittest.TestCase):
         run_values = ["${DNF:-microdnf} install -y tar"]
         result = analyze_run_commands(run_values)
         self.assertIn("tar", result.packages)
+
+
+class TestArchConditionalReinstall(unittest.TestCase):
+    def test_if_condition_reinstall_is_arch_specific(self):
+        run_values = [
+            "if [ $(arch) = x86_64 ]; then dnf -y reinstall pkg-x86; fi"
+        ]
+        result = analyze_run_commands(run_values, arches=["x86_64", "aarch64"])
+        self.assertEqual(result.reinstall_targets, [])
+        self.assertEqual(result.arch_reinstall_targets, {"x86_64": ["pkg-x86"]})
+
+    def test_list_condition_reinstall_is_arch_specific(self):
+        run_values = ["[ $(arch) = x86_64 ] && dnf -y reinstall pkg-x86"]
+        result = analyze_run_commands(run_values, arches=["x86_64", "aarch64"])
+        self.assertEqual(result.reinstall_targets, [])
+        self.assertEqual(result.arch_reinstall_targets, {"x86_64": ["pkg-x86"]})
+
+    def test_unconditional_reinstall_stays_common(self):
+        run_values = ["dnf -y reinstall pkg-common"]
+        result = analyze_run_commands(run_values, arches=["x86_64", "aarch64"])
+        self.assertEqual(result.reinstall_targets, ["pkg-common"])
+        self.assertEqual(result.arch_reinstall_targets, {})
+
+    def test_neq_list_condition_reinstall(self):
+        # cmd runs only when the test fails, i.e. when arch == x86_64
+        run_values = ["[ $(arch) != x86_64 ] || dnf -y reinstall pkg-x86"]
+        result = analyze_run_commands(run_values, arches=["x86_64", "aarch64"])
+        self.assertEqual(result.reinstall_targets, [])
+        self.assertEqual(result.arch_reinstall_targets, {"x86_64": ["pkg-x86"]})

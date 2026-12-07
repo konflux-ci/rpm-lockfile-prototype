@@ -736,3 +736,15 @@ class TestFileIndirections(unittest.TestCase):
                 path, source_dir=Path(tmpdir), arches=["x86_64"]
             )
             self.assertEqual(stages[0].packages, ["pkg-fallback"])
+
+
+class TestStagePackagesMergeArchReinstall(unittest.TestCase):
+    def test_merge_combines_arch_reinstall_targets(self):
+        a = StagePackages(reinstall_targets=["common"], arch_reinstall_targets={"x86_64": ["pkg-a"]})
+        b = StagePackages(arch_reinstall_targets={"x86_64": ["pkg-b"], "aarch64": ["pkg-c"]})
+        merged = a.merge(b)
+        self.assertEqual(
+            merged.arch_reinstall_targets,
+            {"x86_64": ["pkg-a", "pkg-b"], "aarch64": ["pkg-c"]},
+        )
+        self.assertEqual(merged.reinstall_targets, ["common"])

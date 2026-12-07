@@ -65,6 +65,7 @@ class RunCommandResult:
     update_targets: list[str] = field(default_factory=list)
     has_update: bool = False
     reinstall_targets: list[str] = field(default_factory=list)
+    arch_reinstall_targets: dict[str, list[str]] = field(default_factory=dict)
     builddep_packages: list[str] = field(default_factory=list)
     module_enable: list[str] = field(default_factory=list)
     module_disable: list[str] = field(default_factory=list)
@@ -85,6 +86,7 @@ class _WalkContext:
     update_targets: set[str] = field(default_factory=set)
     has_update: bool = False
     reinstall_targets: set[str] = field(default_factory=set)
+    arch_reinstall_targets: dict[str, set[str]] = field(default_factory=dict)
     builddep_packages: set[str] = field(default_factory=set)
     module_enable: set[str] = field(default_factory=set)
     module_disable: set[str] = field(default_factory=set)
@@ -561,7 +563,11 @@ def _classify_package_tokens(
                 ctx.update_targets.add(token)
         elif action == "reinstall":
             if token not in arch_resolved_tokens:
-                ctx.reinstall_targets.add(token)
+                if arch_context:
+                    for arch in arch_context:
+                        ctx.arch_reinstall_targets.setdefault(arch, set()).add(token)
+                else:
+                    ctx.reinstall_targets.add(token)
         else:
             if token not in arch_resolved_tokens:
                 _add_package(token, ctx, arch_context)
@@ -770,6 +776,10 @@ def analyze_run_commands(
         update_targets=sorted(ctx.update_targets),
         has_update=ctx.has_update,
         reinstall_targets=sorted(ctx.reinstall_targets),
+        arch_reinstall_targets={
+            arch: sorted(pkgs)
+            for arch, pkgs in sorted(ctx.arch_reinstall_targets.items())
+        },
         builddep_packages=sorted(ctx.builddep_packages),
         module_enable=sorted(ctx.module_enable),
         module_disable=sorted(ctx.module_disable),
