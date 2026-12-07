@@ -661,3 +661,69 @@ class TestArchConditionalReinstall(unittest.TestCase):
         result = analyze_run_commands(run_values, arches=["x86_64", "aarch64"])
         self.assertEqual(result.reinstall_targets, [])
         self.assertEqual(result.arch_reinstall_targets, {"x86_64": ["pkg-x86"]})
+
+
+class TestArchVariableConditions(unittest.TestCase):
+    def _run(self, body):
+        return analyze_run_commands([body], arches=["x86_64", "aarch64"])
+
+    def test_rpm_eval_arch_variable_conditional(self):
+        result = self._run(
+            'architecture="$(rpm --eval \'%{_arch}\')" && '
+            'if [ "$architecture" = "x86_64" ]; then dnf -y install pkg-x86; fi'
+        )
+        self.assertEqual(result.packages, [])
+        self.assertEqual(result.arch_packages, {"x86_64": ["pkg-x86"]})
+
+    def test_rpm_eval_double_quoted(self):
+        result = self._run(
+            'architecture="$(rpm --eval "%{_arch}")" && '
+            'if [ "$architecture" = "aarch64" ]; then dnf -y install pkg-arm; fi'
+        )
+        self.assertEqual(result.arch_packages, {"aarch64": ["pkg-arm"]})
+
+    def test_rpm_eval_unquoted(self):
+        result = self._run(
+            "architecture=$(rpm --eval %{_arch}) && "
+            'if [ "$architecture" = "x86_64" ]; then dnf -y install pkg-x86; fi'
+        )
+        self.assertEqual(result.arch_packages, {"x86_64": ["pkg-x86"]})
+
+    def test_rpm_eval_percent_arch(self):
+        result = self._run(
+            "architecture=$(rpm --eval '%_arch') && "
+            'if [ "$architecture" = "x86_64" ]; then dnf -y install pkg-x86; fi'
+        )
+        self.assertEqual(result.arch_packages, {"x86_64": ["pkg-x86"]})
+
+    def test_uname_m_arch_variable_conditional(self):
+        result = self._run(
+            'architecture="$(uname -m)" && '
+            'if [ "$architecture" = "x86_64" ]; then dnf -y install pkg-x86; fi'
+        )
+        self.assertEqual(result.arch_packages, {"x86_64": ["pkg-x86"]})
+
+    def test_braced_arch_variable(self):
+        result = self._run(
+            'architecture="$(uname -m)" && '
+            'if [ "${architecture}" = "x86_64" ]; then dnf -y install pkg-x86; fi'
+        )
+        self.assertEqual(result.arch_packages, {"x86_64": ["pkg-x86"]})
+
+    def test_arch_variable_conditional_reinstall(self):
+        result = self._run(
+            'architecture="$(rpm --eval \'%{_arch}\')" && '
+            'if [ "$architecture" = "x86_64" ]; then dnf -y reinstall pkg-x86; fi'
+        )
+        self.assertEqual(result.reinstall_targets, [])
+        self.assertEqual(result.arch_reinstall_targets, {"x86_64": ["pkg-x86"]})
+
+    def test_non_arch_variable_condition_is_unconditional(self):
+        result = self._run(
+            'flavor="x86_64" && '
+            'if [ "$flavor" = "x86_64" ]; then dnf -y install pkg; fi'
+        )
+        # The variable does not hold an architecture, so the command is
+        # treated as unconditional.
+        self.assertEqual(result.packages, ["pkg"])
+        self.assertEqual(result.arch_packages, {})

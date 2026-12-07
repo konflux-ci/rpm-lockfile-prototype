@@ -2,6 +2,7 @@ FROM registry.access.redhat.com/ubi9/ubi-minimal@sha256:062c52ff973065752b096578
 
 COPY missing-docs /
 
-RUN if [ "$(arch)" = "x86_64" ]; then \
+RUN architecture="$(rpm --eval '%{_arch}')" && \
+    if [ "$architecture" = "x86_64" ]; then \
       dnf -y reinstall $(</missing-docs); \
     fi

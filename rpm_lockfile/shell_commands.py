@@ -17,7 +17,18 @@ from dataclasses import dataclass, field
 from rpm_lockfile.vendor import bashlex
 
 # Shell subshell expressions that evaluate to the current architecture
-ARCH_SUBSHELL_KEYWORDS = ("$(arch)", "$(uname -m)", "$(uname -p)", "$(go env GOARCH)")
+ARCH_SUBSHELL_KEYWORDS = (
+    "$(arch)",
+    "$(uname -m)",
+    "$(uname -p)",
+    "$(go env GOARCH)",
+    "$(rpm --eval %{_arch})",
+    "$(rpm --eval '%{_arch}')",
+    "$(rpm --eval \"%{_arch}\")",
+    "$(rpm --eval %_arch)",
+    "$(rpm --eval '%_arch')",
+    "$(rpm --eval \"%_arch\")",
+)
 
 # Shell variable names that hold the current architecture
 ARCH_VAR_NAMES = ("HOSTTYPE", "ARCH", "GOARCH")
@@ -168,23 +179,35 @@ def _normalize_arch_names(arches: list[str]) -> list[str]:
     return [_GO_TO_RPM_ARCH.get(a, a) for a in arches]
 
 
-def _extract_condition_arch(node) -> list[str]:
+def _extract_condition_arch(node, arch_var_names: set[str] | None = None) -> list[str]:
     """
     Extract architecture names from an if/elif condition node.
 
     Looks for patterns like ``[ $(arch) = x86_64 ]`` or
     ``[ $ARCH = aarch64 ]`` in the condition's command parts.
+    Also handles variables that were assigned an architecture, e.g.
+    ``architecture="$(uname -m)"`` followed by
+    ``[ "$architecture" = x86_64 ]``.
     Handles ``||`` conditions by collecting arches from all branches.
     """
     if not hasattr(node, "parts"):
         return []
     arches: list[str] = []
+    arch_var_names = arch_var_names or set()
+    arch_var_re = None
+    if arch_var_names:
+        var_pattern = "|".join(re.escape(v) for v in arch_var_names)
+        arch_var_re = re.compile(
+            rf"[\"\']?\$(?:{var_pattern}|\{{{var_pattern}\}})[\"\']?\s*==?\s*[\"\']?(\w+)[\"\']?"
+        )
     for part in node.parts:
         if hasattr(part, "parts"):
             words = [p.word for p in part.parts if hasattr(p, "word")]
             text = " ".join(words)
             if _has_arch_test(text):
                 arches.extend(_normalize_arch_names(_extract_arch_values(text)))
+            elif arch_var_re:
+                arches.extend(_normalize_arch_names(arch_var_re.findall(text)))
     return arches
 
 
@@ -343,7 +366,9 @@ def _walk_if_node(node, ctx: _WalkContext):
 
             arch_ctx = None
             if condition:
-                arch_ctx = _extract_condition_arch(condition) or None
+                arch_ctx = _extract_condition_arch(
+                    condition, set(ctx.arch_shell_vars)
+                ) or None
                 _walk_nodes(
                     [condition], ctx, arch_ctx, in_conditional=not bool(arch_ctx)
                 )
@@ -392,6 +417,14 @@ def _process_assignments(
                             per_arch[arch] = extracted
                 else:
                     ctx.shell_vars[var_name] = extracted
+            elif _has_arch_test(var_value) and ctx.known_arches:
+                # The variable holds the current architecture, e.g.
+                # architecture="$(uname -m)". Track it per architecture so
+                # conditions like [ "$architecture" = x86_64 ] can be
+                # recognized as arch-conditional.
+                per_arch = ctx.arch_shell_vars.setdefault(var_name, {})
+                for arch in ctx.known_arches:
+                    per_arch.setdefault(arch, arch)
         elif arch_context:
             per_arch = ctx.arch_shell_vars.setdefault(var_name, {})
             for arch in arch_context:
