@@ -596,3 +596,166 @@ class TestResolveBuilddepPackages(unittest.TestCase):
             tmp_path = Path(tmp)
             result = resolve_builddep_packages(["nonexistent*"], tmp_path)
             self.assertEqual(result, set())
+
+
+class TestFileIndirections(unittest.TestCase):
+    def _write(self, tmpdir: str, name: str, content: str) -> Path:
+        path = Path(tmpdir) / name
+        path.write_text(content)
+        return path
+
+    def test_reinstall_from_file_indirection(self):
+        with TemporaryDirectory() as tmpdir:
+            self._write(tmpdir, "missing-docs", "tzdata\nbash\n")
+            path = self._write(
+                tmpdir,
+                "Dockerfile",
+                "FROM base\n"
+                "COPY missing-docs /\n"
+                "RUN dnf -y reinstall $(</missing-docs)\n",
+            )
+            stages = analyze_containerfile_stages(
+                path, source_dir=Path(tmpdir), arches=["x86_64"]
+            )
+            self.assertEqual(stages[0].reinstall_targets, ["bash", "tzdata"])
+            self.assertEqual(stages[0].packages, [])
+
+    def test_install_from_file_indirection_skips_comments(self):
+        with TemporaryDirectory() as tmpdir:
+            self._write(
+                tmpdir,
+                "packages.txt",
+                "# comment\n\npkg-one\npkg-two\n",
+            )
+            path = self._write(
+                tmpdir,
+                "Dockerfile",
+                "FROM base\n"
+                "COPY packages.txt /tmp/\n"
+                "RUN dnf -y install $(</tmp/packages.txt)\n",
+            )
+            stages = analyze_containerfile_stages(
+                path, source_dir=Path(tmpdir), arches=["x86_64"]
+            )
+            self.assertEqual(stages[0].packages, ["pkg-one", "pkg-two"])
+
+    def test_upgrade_from_file_indirection(self):
+        with TemporaryDirectory() as tmpdir:
+            self._write(tmpdir, "pkgs", "pkg-up\n")
+            path = self._write(
+                tmpdir,
+                "Dockerfile",
+                "FROM base\n"
+                "COPY pkgs /\n"
+                "RUN dnf -y upgrade $(</pkgs)\n",
+            )
+            stages = analyze_containerfile_stages(
+                path, source_dir=Path(tmpdir), arches=["x86_64"]
+            )
+            self.assertEqual(stages[0].update_targets, ["pkg-up"])
+
+    def test_indirection_with_variable_in_path(self):
+        with TemporaryDirectory() as tmpdir:
+            self._write(tmpdir, "pkgs.txt", "pkg-var\n")
+            path = self._write(
+                tmpdir,
+                "Dockerfile",
+                "FROM base\n"
+                "ENV PKG_FILE=pkgs.txt\n"
+                "COPY pkgs.txt /\n"
+                "RUN dnf -y install $(</${PKG_FILE})\n",
+            )
+            stages = analyze_containerfile_stages(
+                path, source_dir=Path(tmpdir), arches=["x86_64"]
+            )
+            self.assertEqual(stages[0].packages, ["pkg-var"])
+
+    def test_unresolvable_indirection_is_ignored(self):
+        with TemporaryDirectory() as tmpdir:
+            path = self._write(
+                tmpdir,
+                "Dockerfile",
+                "FROM base\n"
+                "RUN dnf -y install $(</not/copied/anywhere) pkg-plain\n",
+            )
+            stages = analyze_containerfile_stages(
+                path, source_dir=Path(tmpdir), arches=["x86_64"]
+            )
+            # The unresolved token is dropped, other packages remain.
+            self.assertEqual(stages[0].packages, ["pkg-plain"])
+
+    def test_indirection_in_arch_conditional(self):
+        with TemporaryDirectory() as tmpdir:
+            self._write(tmpdir, "pkgs-x86", "pkg-x86-only\n")
+            path = self._write(
+                tmpdir,
+                "Dockerfile",
+                "FROM base\n"
+                "COPY pkgs-x86 /\n"
+                "RUN if [ \"$(arch)\" = \"x86_64\" ]; then "
+                "dnf -y install $(</pkgs-x86); fi\n",
+            )
+            stages = analyze_containerfile_stages(
+                path, source_dir=Path(tmpdir), arches=["x86_64", "aarch64"]
+            )
+            self.assertEqual(stages[0].packages, [])
+            self.assertEqual(stages[0].arch_packages, {"x86_64": ["pkg-x86-only"]})
+
+    def test_indirection_in_script(self):
+        with TemporaryDirectory() as tmpdir:
+            self._write(tmpdir, "pkgs.txt", "pkg-from-script\n")
+            self._write(
+                tmpdir,
+                "install.sh",
+                "#!/bin/sh\ndnf -y install $(</pkgs.txt)\n",
+            )
+            path = self._write(
+                tmpdir,
+                "Dockerfile",
+                "FROM base\n"
+                "COPY install.sh pkgs.txt /\n"
+                "RUN /install.sh\n",
+            )
+            stages = analyze_containerfile_stages(
+                path, source_dir=Path(tmpdir), arches=["x86_64"]
+            )
+            self.assertEqual(stages[0].packages, ["pkg-from-script"])
+
+    def test_indirection_resolves_via_basename_fallback(self):
+        with TemporaryDirectory() as tmpdir:
+            # No COPY instruction: the path is resolved by looking for
+            # the basename directly in the source directory.
+            self._write(tmpdir, "pkgs.txt", "pkg-fallback\n")
+            path = self._write(
+                tmpdir,
+                "Dockerfile",
+                "FROM base\n"
+                "RUN dnf -y install $(</somewhere/else/pkgs.txt)\n",
+            )
+            stages = analyze_containerfile_stages(
+                path, source_dir=Path(tmpdir), arches=["x86_64"]
+            )
+            self.assertEqual(stages[0].packages, ["pkg-fallback"])
+
+
+class TestStagePackagesMergeArchReinstall(unittest.TestCase):
+    def test_merge_combines_arch_reinstall_targets(self):
+        a = StagePackages(reinstall_targets=["common"], arch_reinstall_targets={"x86_64": ["pkg-a"]})
+        b = StagePackages(arch_reinstall_targets={"x86_64": ["pkg-b"], "aarch64": ["pkg-c"]})
+        merged = a.merge(b)
+        self.assertEqual(
+            merged.arch_reinstall_targets,
+            {"x86_64": ["pkg-a", "pkg-b"], "aarch64": ["pkg-c"]},
+        )
+        self.assertEqual(merged.reinstall_targets, ["common"])
+
+
+class TestBareUpdatePropagatesToStage(unittest.TestCase):
+    def test_distro_sync_in_run_sets_has_update(self):
+        with TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "Dockerfile"
+            path.write_text("FROM base\nRUN dnf -y distro-sync\n")
+            stages = analyze_containerfile_stages(
+                path, source_dir=Path(tmpdir), arches=["x86_64"]
+            )
+            self.assertTrue(stages[0].has_update)

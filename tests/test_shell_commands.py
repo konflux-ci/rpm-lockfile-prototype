@@ -632,3 +632,149 @@ class TestVariablePackageManager(unittest.TestCase):
         run_values = ["${DNF:-microdnf} install -y tar"]
         result = analyze_run_commands(run_values)
         self.assertIn("tar", result.packages)
+
+
+class TestArchConditionalReinstall(unittest.TestCase):
+    def test_if_condition_reinstall_is_arch_specific(self):
+        run_values = [
+            "if [ $(arch) = x86_64 ]; then dnf -y reinstall pkg-x86; fi"
+        ]
+        result = analyze_run_commands(run_values, arches=["x86_64", "aarch64"])
+        self.assertEqual(result.reinstall_targets, [])
+        self.assertEqual(result.arch_reinstall_targets, {"x86_64": ["pkg-x86"]})
+
+    def test_list_condition_reinstall_is_arch_specific(self):
+        run_values = ["[ $(arch) = x86_64 ] && dnf -y reinstall pkg-x86"]
+        result = analyze_run_commands(run_values, arches=["x86_64", "aarch64"])
+        self.assertEqual(result.reinstall_targets, [])
+        self.assertEqual(result.arch_reinstall_targets, {"x86_64": ["pkg-x86"]})
+
+    def test_unconditional_reinstall_stays_common(self):
+        run_values = ["dnf -y reinstall pkg-common"]
+        result = analyze_run_commands(run_values, arches=["x86_64", "aarch64"])
+        self.assertEqual(result.reinstall_targets, ["pkg-common"])
+        self.assertEqual(result.arch_reinstall_targets, {})
+
+    def test_neq_list_condition_reinstall(self):
+        # cmd runs only when the test fails, i.e. when arch == x86_64
+        run_values = ["[ $(arch) != x86_64 ] || dnf -y reinstall pkg-x86"]
+        result = analyze_run_commands(run_values, arches=["x86_64", "aarch64"])
+        self.assertEqual(result.reinstall_targets, [])
+        self.assertEqual(result.arch_reinstall_targets, {"x86_64": ["pkg-x86"]})
+
+
+class TestArchVariableConditions(unittest.TestCase):
+    def _run(self, body):
+        return analyze_run_commands([body], arches=["x86_64", "aarch64"])
+
+    def test_rpm_eval_arch_variable_conditional(self):
+        result = self._run(
+            'architecture="$(rpm --eval \'%{_arch}\')" && '
+            'if [ "$architecture" = "x86_64" ]; then dnf -y install pkg-x86; fi'
+        )
+        self.assertEqual(result.packages, [])
+        self.assertEqual(result.arch_packages, {"x86_64": ["pkg-x86"]})
+
+    def test_rpm_eval_double_quoted(self):
+        result = self._run(
+            'architecture="$(rpm --eval "%{_arch}")" && '
+            'if [ "$architecture" = "aarch64" ]; then dnf -y install pkg-arm; fi'
+        )
+        self.assertEqual(result.arch_packages, {"aarch64": ["pkg-arm"]})
+
+    def test_rpm_eval_unquoted(self):
+        result = self._run(
+            "architecture=$(rpm --eval %{_arch}) && "
+            'if [ "$architecture" = "x86_64" ]; then dnf -y install pkg-x86; fi'
+        )
+        self.assertEqual(result.arch_packages, {"x86_64": ["pkg-x86"]})
+
+    def test_rpm_eval_percent_arch(self):
+        result = self._run(
+            "architecture=$(rpm --eval '%_arch') && "
+            'if [ "$architecture" = "x86_64" ]; then dnf -y install pkg-x86; fi'
+        )
+        self.assertEqual(result.arch_packages, {"x86_64": ["pkg-x86"]})
+
+    def test_uname_m_arch_variable_conditional(self):
+        result = self._run(
+            'architecture="$(uname -m)" && '
+            'if [ "$architecture" = "x86_64" ]; then dnf -y install pkg-x86; fi'
+        )
+        self.assertEqual(result.arch_packages, {"x86_64": ["pkg-x86"]})
+
+    def test_braced_arch_variable(self):
+        result = self._run(
+            'architecture="$(uname -m)" && '
+            'if [ "${architecture}" = "x86_64" ]; then dnf -y install pkg-x86; fi'
+        )
+        self.assertEqual(result.arch_packages, {"x86_64": ["pkg-x86"]})
+
+    def test_arch_variable_conditional_reinstall(self):
+        result = self._run(
+            'architecture="$(rpm --eval \'%{_arch}\')" && '
+            'if [ "$architecture" = "x86_64" ]; then dnf -y reinstall pkg-x86; fi'
+        )
+        self.assertEqual(result.reinstall_targets, [])
+        self.assertEqual(result.arch_reinstall_targets, {"x86_64": ["pkg-x86"]})
+
+    def test_non_arch_variable_condition_is_unconditional(self):
+        result = self._run(
+            'flavor="x86_64" && '
+            'if [ "$flavor" = "x86_64" ]; then dnf -y install pkg; fi'
+        )
+        # The variable does not hold an architecture, so the command is
+        # treated as unconditional.
+        self.assertEqual(result.packages, ["pkg"])
+        self.assertEqual(result.arch_packages, {})
+
+
+class TestSwapParsing(unittest.TestCase):
+    def test_swap_installs_second_spec(self):
+        result = analyze_run_commands(["dnf -y swap old-pkg new-pkg"])
+        self.assertEqual(result.packages, ["new-pkg"])
+
+    def test_swap_remove_spec_not_installed(self):
+        result = analyze_run_commands(["dnf -y swap old-pkg new-pkg"])
+        self.assertNotIn("old-pkg", result.packages)
+
+    def test_swap_with_flags(self):
+        result = analyze_run_commands(["dnf -y --allowerasing swap old-pkg new-pkg"])
+        self.assertEqual(result.packages, ["new-pkg"])
+
+    def test_swap_arch_conditional(self):
+        result = analyze_run_commands(
+            ["if [ $(arch) = x86_64 ]; then dnf -y swap old-pkg new-pkg; fi"],
+            arches=["x86_64", "aarch64"],
+        )
+        self.assertEqual(result.packages, [])
+        self.assertEqual(result.arch_packages, {"x86_64": ["new-pkg"]})
+
+
+class TestBareUpdateAndDistroSync(unittest.TestCase):
+    def test_bare_upgrade_sets_has_update(self):
+        result = analyze_run_commands(["dnf upgrade -y"])
+        self.assertTrue(result.has_update)
+
+    def test_distro_sync_sets_has_update(self):
+        result = analyze_run_commands(["dnf -y distro-sync"])
+        self.assertTrue(result.has_update)
+
+    def test_dsync_alias_sets_has_update(self):
+        result = analyze_run_commands(["dnf -y dsync"])
+        self.assertTrue(result.has_update)
+
+    def test_microdnf_bare_update_sets_has_update(self):
+        result = analyze_run_commands(["microdnf update -y"])
+        self.assertTrue(result.has_update)
+
+    def test_upgrade_with_packages_does_not_set_has_update(self):
+        result = analyze_run_commands(["dnf upgrade -y findutils"])
+        self.assertFalse(result.has_update)
+        self.assertEqual(result.update_targets, ["findutils"])
+
+    def test_distro_sync_with_specs_does_not_set_has_update(self):
+        # With package specs, distro-sync only syncs those packages.
+        result = analyze_run_commands(["dnf -y distro-sync some-pkg"])
+        self.assertFalse(result.has_update)
+        self.assertEqual(result.update_targets, ["some-pkg"])

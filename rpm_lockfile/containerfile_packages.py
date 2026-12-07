@@ -43,6 +43,7 @@ class StagePackages:
     arch_packages: dict[str, list[str]] = field(default_factory=dict)
     update_targets: list[str] = field(default_factory=list)
     reinstall_targets: list[str] = field(default_factory=list)
+    arch_reinstall_targets: dict[str, list[str]] = field(default_factory=dict)
     builddep_packages: list[str] = field(default_factory=list)
     module_enable: list[str] = field(default_factory=list)
     module_disable: list[str] = field(default_factory=list)
@@ -57,6 +58,11 @@ class StagePackages:
             existing = set(merged_arch.get(arch, []))
             existing.update(pkgs)
             merged_arch[arch] = sorted(existing)
+        merged_arch_reinstall = dict(self.arch_reinstall_targets)
+        for arch, pkgs in other.arch_reinstall_targets.items():
+            existing = set(merged_arch_reinstall.get(arch, []))
+            existing.update(pkgs)
+            merged_arch_reinstall[arch] = sorted(existing)
         return StagePackages(
             base_image=self.base_image or other.base_image,
             stage_name=self.stage_name or other.stage_name,
@@ -67,6 +73,7 @@ class StagePackages:
             reinstall_targets=sorted(
                 set(self.reinstall_targets + other.reinstall_targets)
             ),
+            arch_reinstall_targets=merged_arch_reinstall,
             builddep_packages=sorted(
                 set(self.builddep_packages + other.builddep_packages)
             ),
@@ -273,6 +280,56 @@ def _resolve_file_from_copy_map(
     return source_file if source_file.exists() else None
 
 
+def _expand_file_indirections(
+    run_body: str,
+    copy_map: dict[str, str],
+    source_dir: Path,
+    env_vars: dict[str, str] | None = None,
+) -> str:
+    """
+    Expand bash file indirections like ``$(</path/to/file)`` into the
+    contents of the referenced file.
+
+    The path is resolved against the COPY map and source directory, the
+    same way as file-based installs. Each non-empty, non-comment line of
+    the file becomes a separate word. Unresolvable indirections are left
+    untouched (the token is then ignored during package classification).
+
+    Arg(s):
+        run_body (str): RUN command body or script content.
+        copy_map (dict[str, str]): Container path to source path mapping.
+        source_dir (Path): Source tree root.
+        env_vars (dict[str, str] | None): Variables for path resolution.
+    Return Value(s):
+        str: The body with all resolvable ``$(<file)`` indirections
+        replaced by the file contents.
+    """
+    indirection_re = re.compile(r"\$\(\s*<\s*([^\s)]+)\s*\)")
+    variables = dict(env_vars or {})
+
+    def _replace(match: re.Match) -> str:
+        raw_path = _strip_quotes(match.group(1))
+        resolved_path = resolve_bash_expansion(raw_path, variables)
+        if not resolved_path or "$" in resolved_path:
+            return match.group(0)
+        source_file = _resolve_file_from_copy_map(resolved_path, copy_map, source_dir)
+        if not source_file:
+            logger.debug(
+                "File indirection path %s not resolved from COPY map", resolved_path
+            )
+            return match.group(0)
+        try:
+            packages = _read_packages_from_file(source_file)
+        except OSError:
+            return match.group(0)
+        logger.info(
+            "Expanding file indirection %s from %s", resolved_path, source_file
+        )
+        return " ".join(packages)
+
+    return indirection_re.sub(_replace, run_body)
+
+
 def extract_packages_from_file_installs(
     run_values: list[str],
     copy_map: dict[str, str],
@@ -431,6 +488,7 @@ def extract_packages_from_scripts(
     all_packages: set[str] = set()
     all_updates: set[str] = set()
     all_reinstalls: set[str] = set()
+    all_arch_reinstalls: dict[str, set[str]] = {}
     all_arch_packages: dict[str, set[str]] = {}
     all_builddep: set[str] = set()
     all_module_enable: set[str] = set()
@@ -501,6 +559,9 @@ def extract_packages_from_scripts(
                 else:
                     joined_lines.append(stripped)
             script_body = "\n".join(line for line in joined_lines if line.strip())
+            script_body = _expand_file_indirections(
+                script_body, copy_map, source_dir, env_vars=env_vars
+            )
 
             result = analyze_run_commands([script_body], arches=arches)
             all_packages.update(result.packages)
@@ -508,6 +569,8 @@ def extract_packages_from_scripts(
                 all_arch_packages.setdefault(arch, set()).update(arch_pkgs)
             all_updates.update(result.update_targets)
             all_reinstalls.update(result.reinstall_targets)
+            for arch, pkgs in result.arch_reinstall_targets.items():
+                all_arch_reinstalls.setdefault(arch, set()).update(pkgs)
             all_builddep.update(result.builddep_packages)
             all_module_enable.update(result.module_enable)
             all_module_disable.update(result.module_disable)
@@ -533,6 +596,9 @@ def extract_packages_from_scripts(
         },
         update_targets=sorted(all_updates),
         reinstall_targets=sorted(all_reinstalls),
+        arch_reinstall_targets={
+            arch: sorted(pkgs) for arch, pkgs in sorted(all_arch_reinstalls.items())
+        },
         builddep_packages=sorted(all_builddep),
         module_enable=sorted(all_module_enable),
         module_disable=sorted(all_module_disable),
@@ -611,17 +677,23 @@ def analyze_containerfile_stages(
                 base_image = resolve_bash_expansion(m.group("img"), stage_vars)
                 stage_name = m.group("name") or ""
 
-        result = analyze_run_commands(run_values, env_vars=stage_vars, arches=arches)
+        copy_map = build_copy_map(stage_entries, env_vars=stage_vars)
+        expanded_run_values = [
+            _expand_file_indirections(v, copy_map, source_dir, env_vars=stage_vars)
+            if source_dir
+            else v
+            for v in run_values
+        ]
+        result = analyze_run_commands(expanded_run_values, env_vars=stage_vars, arches=arches)
         stage = StagePackages(
             base_image=base_image,
             stage_name=stage_name,
             **asdict(result),
         )
 
-        copy_map = build_copy_map(stage_entries, env_vars=stage_vars)
         stage = stage.merge(
             extract_packages_from_scripts(
-                run_values,
+                expanded_run_values,
                 source_dir=source_dir,
                 copy_map=copy_map,
                 env_vars=stage_vars,

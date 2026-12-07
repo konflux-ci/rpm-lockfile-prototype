@@ -1,0 +1,21 @@
+---
+lockfileVersion: 1
+lockfileVendor: redhat
+arches:
+- arch: x86_64
+  packages:
+  - url: http://localhost:PORT/test-repo/test-new-1.0-1.noarch.rpm
+    repoid: test-repo
+    size: 11608
+    checksum: sha256:762d307a9e582fa0d417b310080f27bf37a964c503edb53b6cd1d993766e7958
+    name: test-new
+    evr: 1.0-1
+    sourcerpm: test-new-1.0-1.src.rpm
+  source:
+  - url: http://localhost:PORT/test-repo/test-new-1.0-1.src.rpm
+    repoid: test-repo
+    size: 7227
+    checksum: sha256:46602245377572cf4d17458c657a83cb30d090d07c3d6c88fae264890d2f7bfb
+    name: test-new
+    evr: 1.0-1
+  module_metadata: []

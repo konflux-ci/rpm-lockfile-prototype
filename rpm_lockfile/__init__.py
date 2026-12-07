@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import fnmatch
 import logging
 import os
 import platform
@@ -240,7 +241,9 @@ def resolver(
                 # probably okay and we don't need to reinstall as a new
                 # copy will be used for the upgrade. Otherwise report an
                 # error.
-                if pkg not in upgrade_packages:
+                if not any(
+                    fnmatch.fnmatchcase(pkg, pattern) for pattern in upgrade_packages
+                ):
                     raise
         # Mark packages for installation
         try:
@@ -488,6 +491,7 @@ class ContainerfilePackages:
     arch_specific: dict[str, set[str]] = field(default_factory=dict)
     upgrade: set[str] = field(default_factory=set)
     reinstall: set[str] = field(default_factory=set)
+    arch_reinstall: dict[str, set[str]] = field(default_factory=dict)
     module_enable: set[str] = field(default_factory=set)
     module_disable: set[str] = field(default_factory=set)
     builddep: list[str] = field(default_factory=list)
@@ -509,7 +513,12 @@ def _extract_containerfile_packages(
         for arch, pkgs in selected.arch_packages.items():
             result.arch_specific.setdefault(arch, set()).update(pkgs)
         result.upgrade.update(selected.update_targets)
+        if selected.has_update:
+            # A bare upgrade or distro-sync upgrades every package.
+            result.upgrade.add("*")
         result.reinstall.update(selected.reinstall_targets)
+        for arch, pkgs in selected.arch_reinstall_targets.items():
+            result.arch_reinstall.setdefault(arch, set()).update(pkgs)
         result.module_enable.update(selected.module_enable)
         result.module_disable.update(selected.module_disable)
         result.builddep = list(selected.builddep_packages)
@@ -528,6 +537,10 @@ def _extract_containerfile_packages(
         if result.reinstall:
             logger.debug(
                 "Containerfile reinstall packages: %s", sorted(result.reinstall)
+            )
+        for arch, pkgs in sorted(result.arch_reinstall.items()):
+            logger.debug(
+                "Containerfile reinstall packages [%s]: %s", arch, sorted(pkgs)
             )
         if result.module_enable:
             logger.debug(
@@ -742,7 +755,8 @@ def main():
         )
         reinstall_pkgs = _apply_excludes(
             set(filter_for_arch(arch, config.get("reinstallPackages", [])))
-            | cf_pkgs.reinstall,
+            | cf_pkgs.reinstall
+            | cf_pkgs.arch_reinstall.get(arch, set()),
             exclude_pkgs,
         )
         upgrade_pkgs = _apply_excludes(
