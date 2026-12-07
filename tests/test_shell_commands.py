@@ -727,3 +727,25 @@ class TestArchVariableConditions(unittest.TestCase):
         # treated as unconditional.
         self.assertEqual(result.packages, ["pkg"])
         self.assertEqual(result.arch_packages, {})
+
+
+class TestSwapParsing(unittest.TestCase):
+    def test_swap_installs_second_spec(self):
+        result = analyze_run_commands(["dnf -y swap old-pkg new-pkg"])
+        self.assertEqual(result.packages, ["new-pkg"])
+
+    def test_swap_remove_spec_not_installed(self):
+        result = analyze_run_commands(["dnf -y swap old-pkg new-pkg"])
+        self.assertNotIn("old-pkg", result.packages)
+
+    def test_swap_with_flags(self):
+        result = analyze_run_commands(["dnf -y --allowerasing swap old-pkg new-pkg"])
+        self.assertEqual(result.packages, ["new-pkg"])
+
+    def test_swap_arch_conditional(self):
+        result = analyze_run_commands(
+            ["if [ $(arch) = x86_64 ]; then dnf -y swap old-pkg new-pkg; fi"],
+            arches=["x86_64", "aarch64"],
+        )
+        self.assertEqual(result.packages, [])
+        self.assertEqual(result.arch_packages, {"x86_64": ["new-pkg"]})

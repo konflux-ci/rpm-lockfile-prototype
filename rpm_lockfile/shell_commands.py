@@ -476,6 +476,8 @@ def _detect_pkg_action(
             return "update", idx
         if wl == "reinstall":
             return "reinstall", idx
+        if wl == "swap":
+            return "swap", idx
         if wl in ("builddep", "build-dep"):
             return "builddep", idx
         if wl == "module":
@@ -569,6 +571,15 @@ def _classify_package_tokens(
     Classify resolved tokens into packages, update targets, or
     arch-specific packages.
     """
+    if action == "swap":
+        # dnf swap <remove-spec> <install-spec>: the first spec is removed
+        # and the second is installed; only the install spec ends up in
+        # the final image.
+        valid = [t for t in resolved_tokens if _is_valid_package_token(t.strip())]
+        if len(valid) >= 2:
+            _add_package(valid[1], ctx, arch_context)
+        return
+
     skip_next = False
     for token in resolved_tokens:
         if skip_next:
