@@ -70,10 +70,20 @@ def load(path, basearch) -> Treefile:
     """Read the treefile at the given path, together with all files it
     includes for the given base architecture.
     """
-    return _load(path, basearch, {})
+    return _load(path, basearch, {}, [])
 
 
-def _load(path, basearch, variables):
+def _load(path, basearch, variables, including):
+    """Read a treefile and the files it includes. The `including` list holds
+    the treefiles that include this one, directly or indirectly, and is used
+    to detect include loops.
+    """
+    real_paths = [os.path.realpath(p) for p in including]
+    real_path = os.path.realpath(path)
+    if real_path in real_paths:
+        loop = including[real_paths.index(real_path) :] + [path]
+        raise RuntimeError("Include loop detected: " + " -> ".join(map(str, loop)))
+
     with open(path) as f:
         data = yaml.safe_load(f) or {}
 
@@ -83,7 +93,7 @@ def _load(path, basearch, variables):
 
     includes = _as_list(data.get("include", []))
     includes.extend(_as_list(data.get("arch-include", {}).get(basearch, [])))
-    for conditional in data.get("conditional-include", []):
+    for conditional in _conditional_includes(path, data):
         if not _conditions_hold(path, conditional["if"], variables):
             continue
         if isinstance(conditional["include"], dict):
@@ -94,7 +104,12 @@ def _load(path, basearch, variables):
 
     for include in includes:
         result.merge(
-            _load(os.path.join(os.path.dirname(path), include), basearch, variables)
+            _load(
+                os.path.join(os.path.dirname(path), include),
+                basearch,
+                variables,
+                including + [path],
+            )
         )
 
     return result
@@ -119,6 +134,26 @@ def _add_variables(path, data, basearch, variables):
         new_variables["releasever"] = data["releasever"]
     for name, value in new_variables.items():
         variables.setdefault(name, value)
+
+
+def _conditional_includes(path, data):
+    """Get the conditional includes from a treefile, checking that each of
+    them has a condition and something to include.
+    """
+    conditionals = data.get("conditional-include", [])
+    if not isinstance(conditionals, list):
+        raise RuntimeError(f"{path}: conditional-include must be a list")  # noqa: TRY004 - treefile errors are RuntimeError
+    for conditional in conditionals:
+        if not (
+            isinstance(conditional, dict)
+            and "if" in conditional
+            and "include" in conditional
+        ):
+            raise RuntimeError(
+                f"{path}: conditional-include entry must be a mapping with 'if' "
+                f"and 'include' keys: {conditional!r}"
+            )
+    return conditionals
 
 
 def _conditions_hold(path, conditions, variables):

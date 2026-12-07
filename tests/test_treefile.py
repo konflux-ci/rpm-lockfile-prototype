@@ -92,6 +92,51 @@ def test_arch_include(tmp_path, basearch, expected):
 
 
 @pytest.mark.parametrize(
+    "files,loop",
+    [
+        # A treefile that includes itself.
+        (
+            {"treefile.yaml": "arch-include:\n  x86_64: treefile.yaml\n"},
+            ["treefile.yaml", "treefile.yaml"],
+        ),
+        # The loop does not have to start at the top-level treefile, and the
+        # same file can be referenced by a different path.
+        (
+            {
+                "treefile.yaml": "include: sub/a.yaml\n",
+                "sub/a.yaml": """
+                    conditional-include:
+                      - if: basearch == "x86_64"
+                        include: b.yaml
+                    """,
+                "sub/b.yaml": "include: ../sub/a.yaml\n",
+            },
+            ["sub/a.yaml", "sub/b.yaml", "sub/../sub/a.yaml"],
+        ),
+    ],
+)
+def test_include_loop(tmp_path, files, loop):
+    for name, content in files.items():
+        _write(tmp_path, name, content)
+
+    with pytest.raises(RuntimeError) as excinfo:
+        treefile.load(tmp_path / "treefile.yaml", "x86_64")
+
+    chain = " -> ".join(str(tmp_path / name) for name in loop)
+    assert str(excinfo.value) == f"Include loop detected: {chain}"
+
+
+def test_include_same_file_twice(tmp_path):
+    # Including the same file from two places is not a loop.
+    _write(tmp_path, "common.yaml", "packages: [common]\n")
+    _write(tmp_path, "a.yaml", "include: common.yaml\npackages: [a]\n")
+    _write(tmp_path, "b.yaml", "include: common.yaml\npackages: [b]\n")
+    path = _write(tmp_path, "treefile.yaml", "include: [a.yaml, b.yaml]\n")
+
+    assert treefile.load(path, "x86_64").packages == {"a", "b", "common"}
+
+
+@pytest.mark.parametrize(
     "condition,expected",
     [
         ('basearch == "x86_64"', True),
@@ -278,6 +323,27 @@ def test_invalid_condition(tmp_path, condition, message):
                 {"if": condition, "include": "does-not-exist.yaml"}
             ],
         },
+    )
+
+    with pytest.raises(RuntimeError, match=message):
+        treefile.load(path, "x86_64")
+
+
+@pytest.mark.parametrize(
+    "conditional_include,message",
+    [
+        (
+            {"if": 'basearch == "x86_64"', "include": "a.yaml"},
+            "conditional-include must be a list",
+        ),
+        (["a.yaml"], "entry must be a mapping"),
+        ([{"if": 'basearch == "x86_64"'}], "entry must be a mapping"),
+        ([{"include": "a.yaml"}], "entry must be a mapping"),
+    ],
+)
+def test_invalid_conditional_include(tmp_path, conditional_include, message):
+    path = _write(
+        tmp_path, "treefile.yaml", {"conditional-include": conditional_include}
     )
 
     with pytest.raises(RuntimeError, match=message):
