@@ -70,6 +70,50 @@ class TestResolveBashExpansion(unittest.TestCase):
 
 
 class TestAnalyzeRunCommands(unittest.TestCase):
+    def test_case_in_function_preserves_package_discovery(self):
+        """
+        Discover case branch RPMs and retain the architecture of later installs.
+        """
+        script = """\
+configure_crypto_policy() {
+    case "${VERSION_ID}" in
+        9.*) module=PQ ;;
+        10.0) dnf install -y crypto-policies-pq-preview ;;
+        *) return 1 ;;
+    esac
+}
+dnf upgrade -y
+if [ $(uname -m) = "x86_64" ]; then
+    dnf install -y syslinux-nonlinux
+fi
+dnf install -y patch
+"""
+        result = analyze_run_commands([script], arches=["x86_64", "aarch64"])
+        self.assertEqual(result.packages, ["crypto-policies-pq-preview", "patch"])
+        self.assertEqual(result.arch_packages, {"x86_64": ["syslinux-nonlinux"]})
+        self.assertTrue(result.has_update)
+
+    def test_nested_case_preserves_surrounding_architecture(self):
+        """
+        Discover packages in nested cases, including a branch without ';;'.
+        """
+        script = """\
+if [ $(uname -m) = "x86_64" ]; then
+    case "$VERSION_ID" in
+        (9.* | 10.0) dnf install -y first ;;
+        (10.*)
+            case "$VARIANT" in
+                minimal) ;;
+                *) dnf install -y second
+            esac
+            ;;
+    esac
+fi
+"""
+        result = analyze_run_commands([script], arches=["x86_64", "aarch64"])
+        self.assertEqual(result.packages, [])
+        self.assertEqual(result.arch_packages, {"x86_64": ["first", "second"]})
+
     def test_resolves_arg_in_packages(self):
         run_values = ["dnf install -y gcc-${GCC_VERSION} gcc-c++-${GCC_VERSION}"]
         result = analyze_run_commands(run_values, env_vars={"GCC_VERSION": "12"})
