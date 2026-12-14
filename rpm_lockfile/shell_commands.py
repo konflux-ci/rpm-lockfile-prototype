@@ -308,6 +308,10 @@ def _walk_nodes(
         elif kind == "if":
             _walk_if_node(node, ctx)
 
+        elif kind == "case":
+            branches = [part for part in node.parts if part.kind == "compound"]
+            _walk_nodes(branches, ctx, arch_context, in_conditional=True)
+
         elif kind == "function":
             body_nodes = [
                 p for p in node.parts if hasattr(p, "kind") and p.kind == "compound"

@@ -13,6 +13,10 @@ precedence = (
 )
 
 def handleNotImplemented(p, type):
+    if p.context._proceedonerror:
+        parts = _makeparts(p)
+        p[0] = ast.node(kind='unimplemented', parts=parts, pos=_partsspan(parts))
+        return
     if len(p) == 2:
         raise NotImplementedError('type = {%s}, token = {%s}' % (type, p[1]))
     else:
@@ -293,7 +297,11 @@ def p_case_command(p):
     '''case_command : CASE WORD newline_list IN newline_list ESAC
                     | CASE WORD newline_list IN case_clause_sequence newline_list ESAC
                     | CASE WORD newline_list IN case_clause ESAC'''
-    handleNotImplemented(p, 'case command')
+    parts = _makeparts(p)
+    p[0] = ast.node(kind='compound',
+                    redirects=[],
+                    list=[ast.node(kind='case', parts=parts, pos=_partsspan(parts))],
+                    pos=_partsspan(parts))
 
 def p_function_def(p):
     '''function_def : WORD LEFT_PAREN RIGHT_PAREN newline_list function_body
@@ -377,14 +385,31 @@ def p_elif_clause(p):
 def p_case_clause(p):
     '''case_clause : pattern_list
                    | case_clause_sequence pattern_list'''
-    handleNotImplemented(p, 'case clause')
+    if len(p) == 2:
+        p[0] = [p[1]]
+    else:
+        p[0] = p[1]
+        p[0].append(p[2])
 
 def p_pattern_list(p):
     '''pattern_list : newline_list pattern RIGHT_PAREN compound_list
                     | newline_list pattern RIGHT_PAREN newline_list
                     | newline_list LEFT_PAREN pattern RIGHT_PAREN compound_list
                     | newline_list LEFT_PAREN pattern RIGHT_PAREN newline_list'''
-    handleNotImplemented(p, 'pattern list')
+    parts = []
+    if len(p) == 5:
+        parts.append(ast.node(kind='pattern', parts=p[2], pos=_partsspan(p[2])))
+        parts.append(ast.node(kind='reservedword', word=p[3], pos=p.lexspan(3)))
+        if isinstance(p[4], ast.node):
+            parts.append(p[4])
+    else:
+        parts.append(ast.node(kind='reservedword', word=p[2], pos=p.lexspan(2)))
+        parts.append(ast.node(kind='pattern', parts=p[3], pos=_partsspan(p[3])))
+        parts.append(ast.node(kind='reservedword', word=p[4], pos=p.lexspan(4)))
+        if isinstance(p[5], ast.node):
+            parts.append(p[5])
+
+    p[0] = ast.node(kind='compound', list=parts, redirects=[], pos=_partsspan(parts))
 
 def p_case_clause_sequence(p):
     '''case_clause_sequence : pattern_list SEMI_SEMI
@@ -393,12 +418,25 @@ def p_case_clause_sequence(p):
                             | case_clause_sequence pattern_list SEMI_AND
                             | pattern_list SEMI_SEMI_AND
                             | case_clause_sequence pattern_list SEMI_SEMI_AND'''
-    handleNotImplemented(p, 'case clause')
+    if len(p) == 3:
+        p[0] = [p[1]]
+        p[0].append(ast.node(kind='reservedword', word=p[2], pos=p.lexspan(2)))
+    else:
+        p[0] = p[1]
+        p[0].append(p[2])
+        p[0].append(ast.node(kind='reservedword', word=p[3], pos=p.lexspan(3)))
 
 def p_pattern(p):
     '''pattern : WORD
                | pattern BAR WORD'''
-    handleNotImplemented(p, 'pattern')
+
+    parserobj = p.context
+    if len(p) == 2:
+        p[0] = [_expandword(parserobj, p.slice[1])]
+    else:
+        p[0] = p[1]
+        p[0].append(ast.node(kind='reservedword', word=p[2], pos=p.lexspan(2)))
+        p[0].append(_expandword(parserobj, p.slice[3]))
 
 def p_list(p):
     '''list : newline_list list0'''
@@ -578,16 +616,16 @@ yaccparser.action[states[0]]['RIGHT_PAREN'] = -155
 yaccparser.action[states[1]]['RIGHT_PAREN'] = -148
 yaccparser.action[states[2]]['RIGHT_PAREN'] = -154
 
-def parsesingle(s, strictmode=True, expansionlimit=None, convertpos=False):
+def parsesingle(s, strictmode=True, expansionlimit=None, convertpos=False, proceedonerror=False):
     '''like parse, but only consumes a single top level node, e.g. parsing
     'a\nb' will only return a node for 'a', leaving b unparsed'''
-    p = _parser(s, strictmode=strictmode, expansionlimit=expansionlimit)
+    p = _parser(s, strictmode=strictmode, expansionlimit=expansionlimit, proceedonerror=proceedonerror)
     tree = p.parse()
     if convertpos:
         ast.posconverter(s).visit(tree)
     return tree
 
-def parse(s, strictmode=True, expansionlimit=None, convertpos=False):
+def parse(s, strictmode=True, expansionlimit=None, convertpos=False, proceedonerror=False):
     '''parse the input string, returning a list of nodes
 
     top level node kinds are:
@@ -605,8 +643,10 @@ def parse(s, strictmode=True, expansionlimit=None, convertpos=False):
 
     expansionlimit is used to limit the amount of recursive parsing done due to
     command substitutions found during word expansion.
+
+    when proceedonerror set, the parser will return AST nodes for unimplemented features, etc. (e.g., rather than throwing a NotImplementedError)
     '''
-    p = _parser(s, strictmode=strictmode, expansionlimit=expansionlimit)
+    p = _parser(s, strictmode=strictmode, expansionlimit=expansionlimit, proceedonerror=proceedonerror)
     parts = [p.parse()]
 
     class endfinder(ast.nodevisitor):
@@ -620,7 +660,7 @@ def parse(s, strictmode=True, expansionlimit=None, convertpos=False):
     ef.visit(parts[-1])
     index = max(parts[-1].pos[1], ef.end) + 1
     while index < len(s):
-        part = _parser(s[index:], strictmode=strictmode).parse()
+        part = _parser(s[index:], strictmode=strictmode, proceedonerror=proceedonerror).parse()
 
         if not isinstance(part, ast.node):
             break
@@ -665,12 +705,14 @@ class _parser(object):
     when we're in the middle of parsing. as a hack, we shove it into the
     YaccProduction context attribute to make it accessible.
     '''
-    def __init__(self, s, strictmode=True, expansionlimit=None, tokenizerargs=None):
+    def __init__(self, s, strictmode=True, expansionlimit=None, tokenizerargs=None,
+                 proceedonerror=None):
         assert expansionlimit is None or isinstance(expansionlimit, int)
 
         self.s = s
         self._strictmode = strictmode
         self._expansionlimit = expansionlimit
+        self._proceedonerror = proceedonerror
 
         if tokenizerargs is None:
             tokenizerargs = {}
